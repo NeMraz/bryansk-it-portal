@@ -22,6 +22,11 @@ class Tag(models.Model):
 class Project(models.Model):
     """Проект школьника в портфолио."""
 
+    class Stage(models.TextChoices):
+        IDEA = "idea", "Идея"
+        IN_PROGRESS = "in_progress", "В разработке"
+        DONE = "done", "Готов"
+
     class Status(models.TextChoices):
         PENDING = "pending", "На модерации"
         APPROVED = "approved", "Опубликован"
@@ -54,6 +59,12 @@ class Project(models.Model):
         max_length=10,
         choices=Status.choices,
         default=Status.PENDING,
+    )
+    stage = models.CharField(
+        "Этап",
+        max_length=20,
+        choices=Stage.choices,
+        default=Stage.IN_PROGRESS,
     )
     moderator_comment = models.TextField("Комментарий модератора", blank=True)
     moderated_at = models.DateTimeField("Дата проверки", null=True, blank=True)
@@ -125,3 +136,34 @@ class Vote(models.Model):
 
     def __str__(self):
         return f"{self.user.username} -> {self.project.title}"
+
+
+class Favorite(models.Model):
+    """Проект, сохранённый пользователем в избранное."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="favorites",
+        verbose_name="Пользователь",
+    )
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name="favorited_by",
+        verbose_name="Проект",
+    )
+    created_at = models.DateTimeField("Дата", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Избранное"
+        verbose_name_plural = "Избранное"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "project"],
+                name="unique_favorite",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user.username}: {self.project.title}"

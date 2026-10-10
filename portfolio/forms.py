@@ -8,10 +8,27 @@ class ProjectForm(forms.ModelForm):
 
     class Meta:
         model = Project
-        fields = ("title", "description", "github_url", "demo_url", "image", "tags")
+        fields = (
+            "title",
+            "description",
+            "stage",
+            "github_url",
+            "demo_url",
+            "image",
+            "tags",
+        )
         widgets = {
             "tags": forms.CheckboxSelectMultiple,
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["stage"].required = False
+        if not self.is_bound and self.instance._state.adding:
+            self.initial.setdefault("stage", Project.Stage.IN_PROGRESS)
+
+    def clean_stage(self):
+        return self.cleaned_data.get("stage") or Project.Stage.IN_PROGRESS
 
 
 class CommentForm(forms.ModelForm):

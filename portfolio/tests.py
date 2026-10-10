@@ -1,11 +1,12 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 
 from core.factories import make_project, make_user
 
-from .models import Comment, Project, Tag, Vote
+from .models import Comment, Favorite, Project, Tag, Vote
 
 
 class PortfolioFlowTests(TestCase):
@@ -23,6 +24,7 @@ class PortfolioFlowTests(TestCase):
             password="strong-password-99",
             is_staff=True,
         )
+        self.staff_user.groups.add(Group.objects.get(name="Модераторы"))
         self.tag = Tag.objects.create(name="Python")
         self.project = Project.objects.create(
             title="Сайт для школы",
@@ -244,3 +246,154 @@ class VoteAndCommentRegressionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, comment.text)
         self.assertContains(response, "&lt;script&gt;")
+
+
+class StageAndFavoriteTests(TestCase):
+    def setUp(self):
+        self.author = make_user("stage_favorite_author")
+        self.user = make_user("stage_favorite_user")
+        self.project = make_project(self.author)
+
+    def test_new_project_defaults_to_in_progress_stage(self):
+        self.client.force_login(self.user)
+
+        self.client.post(
+            reverse("portfolio:create"),
+            {"title": "Новый проект", "description": "Описание"},
+        )
+
+        project = Project.objects.get(title="Новый проект")
+        self.assertEqual(project.stage, Project.Stage.IN_PROGRESS)
+
+    def test_project_stage_can_be_chosen_on_creation(self):
+        self.client.force_login(self.user)
+
+        self.client.post(
+            reverse("portfolio:create"),
+            {
+                "title": "Идея робота",
+                "description": "Описание",
+                "stage": Project.Stage.IDEA,
+            },
+        )
+
+        project = Project.objects.get(title="Идея робота")
+        self.assertEqual(project.stage, Project.Stage.IDEA)
+
+    def test_project_list_can_filter_by_stage(self):
+        idea = make_project(
+            self.author,
+            title="Только идея",
+            stage=Project.Stage.IDEA,
+        )
+
+        response = self.client.get(
+            reverse("portfolio:list"),
+            {"stage": Project.Stage.IDEA},
+        )
+
+        self.assertContains(response, idea.title)
+        self.assertNotContains(response, self.project.title)
+        self.assertEqual(response.context["stage"], Project.Stage.IDEA)
+
+    def test_invalid_stage_is_ignored(self):
+        response = self.client.get(reverse("portfolio:list"), {"stage": "unknown"})
+
+        self.assertContains(response, self.project.title)
+        self.assertEqual(response.context["stage"], "")
+
+    def test_stage_filter_is_preserved_in_pagination_links(self):
+        for number in range(10):
+            make_project(
+                self.author,
+                title=f"Идея {number}",
+                stage=Project.Stage.IDEA,
+            )
+
+        response = self.client.get(
+            reverse("portfolio:list"),
+            {"stage": Project.Stage.IDEA},
+        )
+
+        self.assertTrue(response.context["page_obj"].has_next())
+        self.assertContains(
+            response,
+            "stage=idea&amp;sort=new&amp;page=2",
+        )
+
+    def test_favorite_toggle_adds_and_removes_project(self):
+        self.client.force_login(self.user)
+        url = reverse("portfolio:favorite", args=[self.project.pk])
+
+        add_response = self.client.post(url)
+        self.assertRedirects(add_response, self.project.get_absolute_url())
+        self.assertTrue(
+            Favorite.objects.filter(user=self.user, project=self.project).exists()
+        )
+
+        remove_response = self.client.post(url)
+        self.assertRedirects(remove_response, self.project.get_absolute_url())
+        self.assertFalse(
+            Favorite.objects.filter(user=self.user, project=self.project).exists()
+        )
+
+    def test_unpublished_project_cannot_be_favorited(self):
+        hidden_project = make_project(
+            self.author,
+            approved=False,
+            title="Скрытый проект",
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("portfolio:favorite", args=[hidden_project.pk])
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(Favorite.objects.exists())
+
+    def test_anonymous_user_cannot_favorite_project(self):
+        response = self.client.post(
+            reverse("portfolio:favorite", args=[self.project.pk])
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Favorite.objects.exists())
+
+    def test_favorites_list_contains_only_current_users_published_projects(self):
+        own_favorite = make_project(self.author, title="Сохранённый проект")
+        another_favorite = make_project(self.author, title="Чужой проект")
+        hidden_favorite = make_project(
+            self.author,
+            approved=False,
+            title="Скрытый сохранённый проект",
+        )
+        Favorite.objects.create(user=self.user, project=own_favorite)
+        Favorite.objects.create(user=self.author, project=another_favorite)
+        Favorite.objects.create(user=self.user, project=hidden_favorite)
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("portfolio:favorites"))
+
+        self.assertContains(response, own_favorite.title)
+        self.assertNotContains(response, another_favorite.title)
+        self.assertNotContains(response, hidden_favorite.title)
+
+    def test_database_prevents_duplicate_favorites(self):
+        Favorite.objects.create(user=self.user, project=self.project)
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Favorite.objects.create(user=self.user, project=self.project)
+
+    def test_project_page_has_title_and_social_preview_metadata(self):
+        response = self.client.get(self.project.get_absolute_url())
+
+        self.assertContains(
+            response,
+            "<title>Робот-манипулятор · IT-Брянск</title>",
+        )
+        self.assertContains(
+            response,
+            '<meta property="og:title" content="Робот-манипулятор">',
+        )

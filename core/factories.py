@@ -3,7 +3,10 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.utils import timezone
+
+from .roles import ROLE_GROUPS
 
 from events.models import Event
 from portfolio.models import Project
@@ -13,13 +16,18 @@ from team_board.models import TeamPost
 PASSWORD = "Str0ng-Pass-2026"
 
 
-def make_user(username="user", **extra):
-    """Создаёт пользователя; для модератора передайте is_staff=True."""
-    return get_user_model().objects.create_user(
+def make_user(username="user", role=None, **extra):
+    """Создаёт пользователя с ролью; staff без роли считается модератором."""
+    if extra.get("is_staff") and role is None:
+        role = "moderator"
+    user = get_user_model().objects.create_user(
         username=username,
         password=extra.pop("password", PASSWORD),
         **extra,
     )
+    if role:
+        user.groups.add(Group.objects.get(name=ROLE_GROUPS[role]))
+    return user
 
 
 def make_project(author, approved=True, **extra):

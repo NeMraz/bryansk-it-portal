@@ -1,14 +1,26 @@
+import os
+import sqlite3
+import tempfile
+import zipfile
+from io import StringIO
+from pathlib import Path
+from unittest import mock
+
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.core.management import CommandError, call_command
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from events.models import Event
 from portfolio.models import Comment, Project
 from team_board.models import Response, TeamPost
 
 from .factories import make_event, make_post, make_project, make_user
-from .models import Report
+from .management.commands.backup import make_backup, prune_old_backups
+from .models import Notification, Report
 from .validators import MAX_IMAGE_SIZE, validate_image_size
 
 
@@ -25,6 +37,7 @@ class ReportTests(TestCase):
             password="pass12345",
             is_staff=True,
         )
+        self.moderator.groups.add(Group.objects.get(name="Модераторы"))
         self.project = Project.objects.create(
             title="Проект",
             description="Описание",
@@ -247,6 +260,7 @@ class AccessMatrixTests(TestCase):
             reverse("team_board:create"),
             reverse("team_board:my"),
             reverse("accounts:profile_edit"),
+            reverse("notifications"),
             reverse("core:reports"),
         )
 
@@ -301,6 +315,71 @@ class AccessMatrixTests(TestCase):
                 self.assertEqual(self.client.get(url).status_code, 405)
 
 
+class RolePermissionTests(TestCase):
+    def test_role_groups_have_only_their_declared_permissions(self):
+        expected = {
+            "Модераторы": {("core", "moderate_content")},
+            "Организаторы событий": {
+                ("events", "view_event"),
+                ("events", "add_event"),
+                ("events", "change_event"),
+                ("events", "delete_event"),
+            },
+            "Поддержка": {("core", "reset_passwords")},
+        }
+        for name, permissions in expected.items():
+            with self.subTest(role=name):
+                group = Group.objects.get(name=name)
+                actual = set(
+                    group.permissions.values_list(
+                        "content_type__app_label",
+                        "codename",
+                    )
+                )
+                self.assertEqual(actual, permissions)
+
+    def test_roles_grant_separate_site_capabilities(self):
+        moderator = make_user("role_moderator", role="moderator")
+        organizer = make_user("role_organizer", role="organizer")
+        support = make_user("role_support", role="support")
+
+        self.assertTrue(moderator.has_perm("core.moderate_content"))
+        self.assertFalse(moderator.has_perm("events.change_event"))
+        self.assertFalse(moderator.has_perm("core.reset_passwords"))
+        self.assertTrue(organizer.has_perm("events.change_event"))
+        self.assertFalse(organizer.has_perm("core.moderate_content"))
+        self.assertFalse(organizer.has_perm("core.reset_passwords"))
+        self.assertTrue(support.has_perm("core.reset_passwords"))
+        self.assertFalse(support.has_perm("core.moderate_content"))
+        self.assertFalse(support.has_perm("events.change_event"))
+
+    def test_staff_flag_alone_does_not_grant_site_permissions(self):
+        user = User.objects.create_user(username="plain_staff", is_staff=True)
+
+        self.assertFalse(user.has_perm("core.moderate_content"))
+        self.assertFalse(user.has_perm("core.reset_passwords"))
+        self.assertFalse(user.has_perm("events.change_event"))
+
+    def test_home_service_links_match_role_permissions(self):
+        moderator = make_user("menu_moderator", role="moderator")
+        self.client.force_login(moderator)
+        moderator_home = self.client.get(reverse("home"))
+        self.assertContains(moderator_home, reverse("core:reports"))
+        self.assertNotContains(
+            moderator_home,
+            reverse("accounts:password_reset_tool"),
+        )
+
+        support = make_user("menu_support", role="support")
+        self.client.force_login(support)
+        support_home = self.client.get(reverse("home"))
+        self.assertContains(
+            support_home,
+            reverse("accounts:password_reset_tool"),
+        )
+        self.assertNotContains(support_home, reverse("core:reports"))
+
+
 class StaticPagesTests(TestCase):
     def test_privacy_page_is_public_and_linked_from_registration(self):
         response = self.client.get(reverse("privacy"))
@@ -324,3 +403,417 @@ class StaticPagesTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
         self.assertContains(response, "Доступ запрещён", status_code=403)
+
+
+class SeedDemoTests(TestCase):
+    def test_seed_is_repeatable_and_reset_removes_only_demo_data(self):
+        ordinary_user = make_user("ordinary_user")
+        ordinary_project = make_project(
+            ordinary_user,
+            title="Собственный тестовый проект",
+        )
+        ordinary_event = make_event(title="Обычное событие")
+
+        with tempfile.TemporaryDirectory() as media_dir:
+            with override_settings(MEDIA_ROOT=media_dir):
+                call_command("seed_demo", "--yes", stdout=StringIO())
+                first_project_count = Project.objects.count()
+                first_post_count = TeamPost.objects.count()
+                first_response_count = Response.objects.count()
+                first_event_count = Event.objects.count()
+                first_report_count = Report.objects.count()
+
+                self.assertEqual(first_project_count, 9)
+                self.assertEqual(first_post_count, 5)
+                self.assertEqual(first_response_count, 2)
+                self.assertEqual(first_event_count, 7)
+                self.assertEqual(first_report_count, 1)
+                self.assertEqual(
+                    Project.objects.filter(
+                        author__username__startswith="demo_",
+                        status=Project.Status.APPROVED,
+                    ).count(),
+                    6,
+                )
+                self.assertEqual(
+                    Project.objects.filter(
+                        author__username__startswith="demo_",
+                        status=Project.Status.PENDING,
+                    ).count(),
+                    1,
+                )
+                self.assertEqual(
+                    Project.objects.filter(
+                        author__username__startswith="demo_",
+                        status=Project.Status.REJECTED,
+                    ).count(),
+                    1,
+                )
+                self.assertTrue(
+                    Project.objects.filter(
+                        title="Мой первый проект",
+                        status=Project.Status.REJECTED,
+                    ).exists()
+                )
+                self.assertTrue(
+                    Project.objects.filter(
+                        title="Приложение для учёта оценок",
+                        status=Project.Status.PENDING,
+                    ).exists()
+                )
+                cover_paths = list(Path(media_dir).rglob("*.png"))
+                self.assertEqual(len(cover_paths), 8)
+
+                call_command("seed_demo", "--yes", stdout=StringIO())
+                self.assertEqual(Project.objects.count(), first_project_count)
+                self.assertEqual(TeamPost.objects.count(), first_post_count)
+                self.assertEqual(Response.objects.count(), first_response_count)
+                self.assertEqual(Event.objects.count(), first_event_count)
+                self.assertEqual(Report.objects.count(), first_report_count)
+                self.assertEqual(len(list(Path(media_dir).rglob("*.png"))), 8)
+
+                call_command(
+                    "seed_demo",
+                    "--reset",
+                    "--yes",
+                    stdout=StringIO(),
+                )
+
+                self.assertEqual(Project.objects.count(), 1)
+                self.assertEqual(TeamPost.objects.count(), 0)
+                self.assertEqual(Response.objects.count(), 0)
+                self.assertEqual(Event.objects.count(), 1)
+                self.assertEqual(Report.objects.count(), 0)
+                self.assertTrue(
+                    get_user_model().objects.filter(pk=ordinary_user.pk).exists()
+                )
+                self.assertTrue(
+                    Project.objects.filter(pk=ordinary_project.pk).exists()
+                )
+                self.assertTrue(Event.objects.filter(pk=ordinary_event.pk).exists())
+                self.assertEqual(list(Path(media_dir).rglob("*.png")), [])
+
+
+class NotificationTests(TestCase):
+    def setUp(self):
+        self.author = make_user("notification_author")
+        self.user = make_user("notification_user")
+        self.moderator = make_user("notification_mod", is_staff=True)
+
+    def test_publication_notifies_project_author(self):
+        project = make_project(self.author, approved=False)
+        self.client.force_login(self.moderator)
+
+        self.client.post(
+            reverse("portfolio:moderate", args=[project.pk]),
+            {"action": "approve", "comment": ""},
+        )
+
+        note = Notification.objects.get(recipient=self.author)
+        self.assertIn("опубликован", note.text)
+        self.assertEqual(note.url, project.get_absolute_url())
+
+    def test_rejection_notification_contains_reason(self):
+        project = make_project(self.author, approved=False)
+        self.client.force_login(self.moderator)
+
+        self.client.post(
+            reverse("portfolio:moderate", args=[project.pk]),
+            {"action": "reject", "comment": "Нет описания"},
+        )
+
+        note = Notification.objects.get(recipient=self.author)
+        self.assertIn("Нет описания", note.text)
+
+    def test_team_post_moderation_notifies_author(self):
+        post = make_post(self.author, approved=False)
+        self.client.force_login(self.moderator)
+
+        self.client.post(
+            reverse("team_board:moderate", args=[post.pk]),
+            {"action": "approve", "comment": ""},
+        )
+
+        note = Notification.objects.get(recipient=self.author)
+        self.assertIn("опубликовано", note.text)
+        self.assertEqual(note.url, post.get_absolute_url())
+
+    def test_comment_notifies_project_author_but_not_self(self):
+        project = make_project(self.author)
+        url = reverse("portfolio:comment_create", args=[project.pk])
+        self.client.force_login(self.user)
+        self.client.post(url, {"text": "Здорово!"})
+        self.assertEqual(
+            Notification.objects.filter(recipient=self.author).count(),
+            1,
+        )
+
+        self.client.force_login(self.author)
+        self.client.post(url, {"text": "Спасибо!"})
+        self.assertEqual(
+            Notification.objects.filter(recipient=self.author).count(),
+            1,
+        )
+
+    def test_response_notifies_post_author(self):
+        post = make_post(self.author)
+        self.client.force_login(self.user)
+
+        self.client.post(
+            reverse("team_board:respond", args=[post.pk]),
+            {"message": "Хочу помочь"},
+        )
+
+        note = Notification.objects.get(recipient=self.author)
+        self.assertIn("отклик", note.text)
+        self.assertEqual(note.url, post.get_absolute_url() + "#responses")
+
+    def test_list_marks_own_notifications_read(self):
+        Notification.objects.create(
+            recipient=self.user,
+            text="Моё уведомление",
+            url="/",
+        )
+        Notification.objects.create(
+            recipient=self.author,
+            text="Чужое уведомление",
+            url="/",
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("notifications"))
+
+        self.assertContains(response, "Моё уведомление")
+        self.assertNotContains(response, "Чужое уведомление")
+        self.assertFalse(
+            Notification.objects.filter(
+                recipient=self.user,
+                is_read=False,
+            ).exists()
+        )
+
+    def test_unread_count_is_available_in_shared_templates(self):
+        Notification.objects.create(
+            recipient=self.user,
+            text="Привет",
+            url="/",
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.context["unread_count"], 1)
+        self.assertContains(response, '<span class="count">1</span>')
+
+    def test_clear_deletes_only_current_users_notifications(self):
+        Notification.objects.create(
+            recipient=self.user,
+            text="Удалить",
+            url="/",
+        )
+        Notification.objects.create(
+            recipient=self.author,
+            text="Оставить",
+            url="/",
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.post(reverse("notifications_clear"))
+
+        self.assertRedirects(response, reverse("notifications"))
+        self.assertFalse(
+            Notification.objects.filter(recipient=self.user).exists()
+        )
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.author).exists()
+        )
+
+    def test_notifications_require_login(self):
+        response = self.client.get(reverse("notifications"))
+        self.assertEqual(response.status_code, 302)
+
+
+class ThrottleTests(TestCase):
+    def test_comments_are_limited_to_five_per_minute(self):
+        user = make_user("throttle_comment_user")
+        project = make_project(make_user("throttle_comment_author"))
+        self.client.force_login(user)
+        url = reverse("portfolio:comment_create", args=[project.pk])
+
+        for number in range(7):
+            self.client.post(url, {"text": f"Комментарий {number}"})
+
+        self.assertEqual(Comment.objects.filter(author=user).count(), 5)
+
+    def test_projects_are_limited_to_five_per_hour(self):
+        user = make_user("throttle_project_user")
+        self.client.force_login(user)
+
+        for number in range(7):
+            self.client.post(
+                reverse("portfolio:create"),
+                {"title": f"Проект {number}", "description": "Описание"},
+            )
+
+        self.assertEqual(Project.objects.filter(author=user).count(), 5)
+
+    def test_posts_are_limited_to_five_per_hour(self):
+        user = make_user("throttle_post_user")
+        self.client.force_login(user)
+
+        for number in range(7):
+            self.client.post(
+                reverse("team_board:create"),
+                {
+                    "title": f"Объявление {number}",
+                    "looking_for": "Участник",
+                    "description": "Описание",
+                },
+            )
+
+        self.assertEqual(TeamPost.objects.filter(author=user).count(), 5)
+
+    def test_responses_are_limited_to_five_per_ten_minutes(self):
+        user = make_user("throttle_response_user")
+        posts = [
+            make_post(make_user(f"throttle_response_author_{number}"))
+            for number in range(7)
+        ]
+        self.client.force_login(user)
+
+        for post in posts:
+            self.client.post(
+                reverse("team_board:respond", args=[post.pk]),
+                {"message": "Привет"},
+            )
+
+        self.assertEqual(Response.objects.filter(author=user).count(), 5)
+
+    def test_reports_are_limited_to_five_per_ten_minutes(self):
+        user = make_user("throttle_report_user")
+        author = make_user("throttle_report_author")
+        projects = [
+            make_project(author, title=f"Жалоба проект {number}")
+            for number in range(6)
+        ]
+        self.client.force_login(user)
+
+        for project in projects:
+            self.client.post(
+                reverse("core:report", args=["project", project.pk]),
+                {"reason": Report.Reason.SPAM, "details": "Проверить"},
+            )
+
+        self.assertEqual(Report.objects.filter(reporter=user).count(), 5)
+
+
+class BackupTests(SimpleTestCase):
+    def test_prune_keeps_the_newest_archives(self):
+        archive_names = [
+            "backup-2026-01-01_10-00-00_000000.zip",
+            "backup-2026-01-02_10-00-00_000000.zip",
+            "backup-2026-01-03_10-00-00_000000.zip",
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            for name in archive_names:
+                (Path(folder) / name).write_bytes(b"test")
+
+            removed = prune_old_backups(folder, keep=2)
+            remaining = sorted(path.name for path in Path(folder).iterdir())
+
+        self.assertEqual(removed, 1)
+        self.assertEqual(remaining, archive_names[1:])
+
+    def test_backup_contains_sqlite_database_and_media_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            db_path = root / "source.sqlite3"
+            connection = sqlite3.connect(db_path)
+            connection.execute("CREATE TABLE example (value TEXT)")
+            connection.execute("INSERT INTO example VALUES ('backup data')")
+            connection.commit()
+            connection.close()
+
+            media_dir = root / "media"
+            image_path = media_dir / "projects" / "cover.png"
+            image_path.parent.mkdir(parents=True)
+            image_path.write_bytes(b"image bytes")
+
+            archive_path = make_backup(db_path, media_dir, root / "backups")
+
+            with zipfile.ZipFile(archive_path) as archive:
+                self.assertIn("db.sqlite3", archive.namelist())
+                self.assertIn("media/projects/cover.png", archive.namelist())
+                extracted_db = root / "extracted.sqlite3"
+                extracted_db.write_bytes(archive.read("db.sqlite3"))
+                self.assertEqual(
+                    archive.read("media/projects/cover.png"),
+                    b"image bytes",
+                )
+
+            connection = sqlite3.connect(extracted_db)
+            try:
+                value = connection.execute(
+                    "SELECT value FROM example"
+                ).fetchone()[0]
+            finally:
+                connection.close()
+
+        self.assertEqual(value, "backup data")
+
+    def test_prune_requires_at_least_one_kept_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                prune_old_backups(folder, keep=0)
+
+    def test_backup_command_rejects_zero_retention(self):
+        with self.assertRaises(CommandError):
+            call_command("backup", "--keep=0", stdout=StringIO())
+
+    def test_backup_command_creates_archive_and_reports_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            db_path = root / "project.sqlite3"
+            connection = sqlite3.connect(db_path)
+            connection.execute("CREATE TABLE example (value TEXT)")
+            connection.commit()
+            connection.close()
+
+            output = StringIO()
+            with override_settings(
+                DATABASES={
+                    "default": {
+                        "ENGINE": "django.db.backends.sqlite3",
+                        "NAME": db_path,
+                    }
+                },
+                MEDIA_ROOT=root / "media",
+            ):
+                call_command(
+                    "backup",
+                    "--output",
+                    str(root / "backups"),
+                    "--keep=2",
+                    stdout=output,
+                )
+
+            archives = list((root / "backups").glob("backup-*.zip"))
+            self.assertEqual(len(archives), 1)
+            self.assertIn("Готово:", output.getvalue())
+
+
+class RobotsTests(TestCase):
+    def test_site_is_disallowed_for_search_engines_by_default(self):
+        with mock.patch.dict(os.environ, {"DJANGO_ALLOW_INDEXING": "0"}):
+            response = self.client.get(reverse("robots"))
+
+        self.assertEqual(response["Content-Type"], "text/plain; charset=utf-8")
+        self.assertContains(response, "Disallow: /\n")
+
+    def test_indexing_allowlist_keeps_private_routes_disallowed(self):
+        with mock.patch.dict(os.environ, {"DJANGO_ALLOW_INDEXING": "1"}):
+            response = self.client.get(reverse("robots"))
+
+        self.assertContains(response, "Disallow: /complaints/")
+        self.assertContains(response, "Disallow: /projects/favorites/")
+        self.assertNotContains(response, "Disallow: /\n")

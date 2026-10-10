@@ -1,5 +1,13 @@
 {% extends 'base.html' %}
 
+{% block title %}{{ event.title }}{% endblock %}
+{% block meta %}
+  <meta name="description" content="{{ event.get_event_type_display }}, {{ event.starts_at|date:'j E Y' }}, {{ event.place }}. {{ event.description|truncatechars:120 }}">
+  <meta property="og:title" content="{{ event.title }}">
+  <meta property="og:description" content="{{ event.get_event_type_display }}, {{ event.starts_at|date:'j E Y' }}, {{ event.place }}">
+  <meta property="og:type" content="article">
+{% endblock %}
+
 {% block content %}
   {% if not event.is_published %}
     <div class="status">
@@ -23,7 +31,11 @@
     </p>
   {% endif %}
 
-  {% if user.is_staff %}
+  {% if not event.is_past %}
+    <p><a href="{% url 'events:ics' event.pk %}">Добавить в календарь</a></p>
+  {% endif %}
+
+  {% if perms.events.change_event %}
     <p><a href="{% url 'admin:events_event_change' event.pk %}">Изменить в админке</a></p>
   {% endif %}
 

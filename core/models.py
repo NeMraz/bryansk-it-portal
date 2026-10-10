@@ -59,6 +59,59 @@ class Report(models.Model):
                 name="unique_report",
             ),
         ]
+        permissions = [
+            (
+                "moderate_content",
+                "Может модерировать проекты, объявления, комментарии и жалобы",
+            ),
+            ("reset_passwords", "Может сбрасывать пароли школьникам"),
+        ]
 
     def __str__(self):
         return f"{self.get_kind_display()} #{self.object_id}: {self.get_reason_display()}"
+
+
+class Notification(models.Model):
+    """Уведомление пользователя о событиях на платформе."""
+
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="notifications",
+        verbose_name="Кому",
+    )
+    text = models.CharField("Текст", max_length=255)
+    url = models.CharField("Адрес", max_length=300)
+    is_read = models.BooleanField("Прочитано", default=False)
+    created_at = models.DateTimeField("Дата", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Уведомление"
+        verbose_name_plural = "Уведомления"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.recipient.username}: {self.text[:40]}"
+
+
+class AuditLog(models.Model):
+    """Журнал важных административных действий."""
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="audit_actions",
+        verbose_name="Кто сделал",
+    )
+    action = models.CharField("Действие", max_length=50)
+    target = models.CharField("Логин, к которому относится действие", max_length=150)
+    created_at = models.DateTimeField("Время", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Запись журнала"
+        verbose_name_plural = "Журнал действий"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.created_at:%d.%m.%Y %H:%M} {self.action}: {self.target}"

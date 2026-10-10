@@ -8,3 +8,11 @@
     button.setAttribute("aria-expanded", isOpen ? "true" : "false");
   });
 })();
+
+document.addEventListener("click", function (event) {
+  document.querySelectorAll("details.dropdown[open]").forEach(function (menu) {
+    if (!menu.contains(event.target)) {
+      menu.removeAttribute("open");
+    }
+  });
+});

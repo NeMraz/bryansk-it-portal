@@ -13,6 +13,26 @@ urlpatterns = [
         name="login",
     ),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
+    path(
+        "password/change/",
+        views.PasswordChangeView.as_view(),
+        name="password_change",
+    ),
+    path(
+        "manage/passwords/",
+        views.password_reset_tool,
+        name="password_reset_tool",
+    ),
+    path(
+        "manage/passwords/<int:user_id>/reset/",
+        views.password_reset_do,
+        name="password_reset_do",
+    ),
+    path(
+        "manage/passwords/done/<str:token>/",
+        views.password_reset_done,
+        name="password_reset_done",
+    ),
     path("profile/edit/", views.profile_edit, name="profile_edit"),
     path("profile/<int:user_id>/", views.profile_detail, name="profile"),
 ]

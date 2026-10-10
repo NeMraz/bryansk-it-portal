@@ -1,7 +1,20 @@
 {% extends 'base.html' %}
 
+{% block title %}{{ project.title }}{% endblock %}
+{% block meta %}
+  <meta name="description" content="{{ project.description|truncatechars:160 }}">
+  <meta property="og:title" content="{{ project.title }}">
+  <meta property="og:description" content="{{ project.description|truncatechars:160 }}">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}">
+  {% if project.image %}
+    <meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ project.image.url }}">
+  {% endif %}
+{% endblock %}
+
 {% block content %}
   <h1>{{ project.title }}</h1>
+  <p><span class="badge stage-{{ project.stage }}">{{ project.get_stage_display }}</span></p>
 
   {% if project.status != 'approved' %}
     <div class="status-box">
@@ -54,6 +67,15 @@
     {% endif %}
   </div>
 
+  {% if user.is_authenticated and project.status == 'approved' %}
+    <form method="post" action="{% url 'portfolio:favorite' project.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="btn-outline">
+        {% if is_favorite %}Убрать из избранного{% else %}В избранное{% endif %}
+      </button>
+    </form>
+  {% endif %}
+
   {% if user.is_authenticated and user != project.author and project.status == 'approved' %}
     <p><a href="{% url 'core:report' 'project' project.pk %}">Пожаловаться на проект</a></p>
   {% endif %}
@@ -71,7 +93,7 @@
     </p>
   {% endif %}
 
-  {% if user.is_staff %}
+  {% if perms.core.moderate_content %}
     <p><a href="{% url 'portfolio:moderate' project.pk %}">Модерация</a></p>
   {% endif %}
 
@@ -91,7 +113,7 @@
             <a href="{% url 'core:report' 'comment' comment.pk %}">Пожаловаться</a>
           {% endif %}
 
-          {% if user == comment.author or user.is_staff %}
+          {% if user == comment.author or perms.core.moderate_content %}
             <form method="post"
                   action="{% url 'portfolio:comment_delete' comment.pk %}"
                   onsubmit="return confirm('Удалить комментарий?');">

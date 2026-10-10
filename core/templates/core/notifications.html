@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+
+{% block title %}Уведомления{% endblock %}
+
+{% block content %}
+  <h1>Уведомления</h1>
+
+  {% for item in items %}
+    <div class="notification {% if not item.is_read %}unread{% endif %}">
+      <p><a href="{{ item.url }}">{{ item.text }}</a></p>
+      <p class="meta">{{ item.created_at|date:"d.m.Y H:i" }}</p>
+    </div>
+  {% empty %}
+    <p>Уведомлений пока нет. Здесь появятся решения модератора, комментарии
+       к вашим проектам и отклики на ваши объявления.</p>
+  {% endfor %}
+
+  {% if items %}
+    <form method="post" action="{% url 'notifications_clear' %}">
+      {% csrf_token %}
+      <button type="submit">Очистить все</button>
+    </form>
+  {% endif %}
+{% endblock %}

@@ -5,8 +5,13 @@ from django.core.paginator import Paginator
 from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+
+from core.notifications import notify
+from core.roles import MODERATE
+from core.throttle import too_many
 
 from portfolio.forms import ModerationForm
 from portfolio.views import moderator_required
@@ -37,7 +42,7 @@ def post_detail(request, pk):
     """Неопубликованное объявление доступно только автору и модераторам."""
     post = get_object_or_404(TeamPost, pk=pk)
     is_owner = request.user == post.author
-    is_moderator = request.user.is_staff
+    is_moderator = request.user.has_perm(MODERATE)
     if post.status != TeamPost.Status.APPROVED and not (is_owner or is_moderator):
         raise Http404
 
@@ -76,6 +81,17 @@ def my_posts(request):
 def post_create(request):
     """Новое объявление сразу отправляется на модерацию."""
     if request.method == "POST":
+        if too_many(
+            TeamPost.objects.filter(author=request.user),
+            limit=5,
+            minutes=60,
+        ):
+            messages.error(
+                request,
+                "Вы разместили слишком много объявлений за последний час. Попробуйте позже.",
+            )
+            return redirect("team_board:my")
+
         form = TeamPostForm(request.POST)
         if form.is_valid():
             post = form.save(commit=False)
@@ -162,6 +178,17 @@ def response_create(request, pk):
         messages.error(request, "Нельзя откликнуться на своё объявление.")
     elif not post.is_open:
         messages.error(request, "Набор в команду уже закрыт.")
+    elif post.responses.filter(author=request.user).exists():
+        messages.error(request, "Вы уже откликались на это объявление.")
+    elif too_many(
+        Response.objects.filter(author=request.user),
+        limit=5,
+        minutes=10,
+    ):
+        messages.error(
+            request,
+            "Вы отправляете отклики слишком часто. Подождите немного.",
+        )
     else:
         form = ResponseForm(request.POST)
         if form.is_valid():
@@ -171,6 +198,12 @@ def response_create(request, pk):
                 defaults={"message": form.cleaned_data["message"]},
             )
             if created:
+                notify(
+                    post.author,
+                    f"Новый отклик на объявление «{post.title}»",
+                    post.get_absolute_url() + "#responses",
+                    actor=request.user,
+                )
                 messages.success(
                     request,
                     "Отклик отправлен. Автор увидит его в своём объявлении.",
@@ -221,6 +254,18 @@ def moderate_post(request, pk):
         post.moderator_comment = comment
         post.moderated_at = timezone.now()
         post.save()
+        if post.status == TeamPost.Status.APPROVED:
+            notify(
+                post.author,
+                f"Ваше объявление «{post.title}» опубликовано.",
+                post.get_absolute_url(),
+            )
+        else:
+            notify(
+                post.author,
+                f"Объявление «{post.title}» отклонено: {comment}",
+                reverse("team_board:my"),
+            )
         messages.success(
             request,
             f"Объявление «{post.title}»: {post.get_status_display()}.",

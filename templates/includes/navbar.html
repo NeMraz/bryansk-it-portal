@@ -13,7 +13,7 @@
                 <a href="{% url 'accounts:profile' user.id %}">{{ user.username }}</a>
                 <a href="{% url 'portfolio:my' %}">Мои проекты</a>
                 <a href="{% url 'team_board:my' %}">Мои объявления</a>
-                {% if user.is_staff %}
+                {% if perms.core.moderate_content %}
                     <a href="{% url 'portfolio:moderation' %}">Модерация</a>
                     <a href="{% url 'team_board:moderation' %}">Модерация объявлений</a>
                     <a href="{% url 'core:reports' %}">Жалобы</a>

@@ -1,8 +1,10 @@
+import os
+
 from django.contrib.auth import get_user_model
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -15,6 +17,7 @@ from team_board.models import TeamPost
 from .forms import ReportForm
 from .models import Report
 from .reports import describe, find_reportable, get_target
+from .throttle import too_many
 
 
 def home(request):
@@ -62,6 +65,22 @@ def about(request):
 
 
 @login_required
+def notification_list(request):
+    """Показывает последние уведомления и отмечает их прочитанными."""
+    items = list(request.user.notifications.all()[:50])
+    request.user.notifications.filter(is_read=False).update(is_read=True)
+    return render(request, "core/notifications.html", {"items": items})
+
+
+@login_required
+@require_POST
+def notification_clear(request):
+    """Удаляет только уведомления текущего пользователя."""
+    request.user.notifications.all().delete()
+    return redirect("notifications")
+
+
+@login_required
 def report_create(request, kind, pk):
     """Создаёт жалобу на опубликованный материал."""
     target = find_reportable(kind, pk, request.user)
@@ -71,7 +90,25 @@ def report_create(request, kind, pk):
         messages.error(request, "Нельзя пожаловаться на свой материал.")
         return redirect(url)
 
+    if Report.objects.filter(reporter=request.user, kind=kind, object_id=pk).exists():
+        messages.info(
+            request,
+            "Вы уже отправляли жалобу на этот материал. Модераторы её рассмотрят.",
+        )
+        return redirect(url)
+
     if request.method == "POST":
+        if too_many(
+            Report.objects.filter(reporter=request.user),
+            limit=5,
+            minutes=10,
+        ):
+            messages.error(
+                request,
+                "Вы отправили слишком много жалоб подряд. Подождите немного.",
+            )
+            return redirect(url)
+
         form = ReportForm(request.POST)
         if form.is_valid():
             report, created = Report.objects.get_or_create(
@@ -159,3 +196,25 @@ def report_handle(request, pk):
         return HttpResponseBadRequest("Неизвестное действие")
 
     return redirect("core:reports")
+
+
+def robots_txt(request):
+    """Запрещает индексацию демо-сайта, пока её явно не включили."""
+    if os.environ.get("DJANGO_ALLOW_INDEXING") == "1":
+        lines = [
+            "User-agent: *",
+            "Disallow: /accounts/",
+            "Disallow: /complaints/",
+            "Disallow: /notifications/",
+            "Disallow: /projects/my/",
+            "Disallow: /projects/favorites/",
+            "Disallow: /projects/moderation/",
+            "Disallow: /team/my/",
+            "Disallow: /team/moderation/",
+        ]
+    else:
+        lines = ["User-agent: *", "Disallow: /"]
+    return HttpResponse(
+        "\n".join(lines) + "\n",
+        content_type="text/plain; charset=utf-8",
+    )

@@ -1,5 +1,7 @@
 {% extends 'base.html' %}
 
+{% block title %}Вход{% endblock %}
+
 {% block content %}
 <section class="form-block">
     <h1>Вход</h1>
@@ -9,5 +11,10 @@
         <button type="submit" class="button primary">Войти</button>
     </form>
     <p>Нет аккаунта? <a href="{% url 'accounts:register' %}">Зарегистрироваться</a></p>
+    <p class="meta">
+        Забыли пароль? Обратитесь к администратору через руководителя центра
+        или модератора. Он выдаст временный пароль, который нужно будет сменить
+        при входе.
+    </p>
 </section>
 {% endblock %}

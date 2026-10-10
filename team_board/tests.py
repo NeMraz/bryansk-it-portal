@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 
@@ -23,6 +24,7 @@ class TeamBoardFlowTests(TestCase):
             password="Valid-test-pass-123",
             is_staff=True,
         )
+        self.moderator.groups.add(Group.objects.get(name="Модераторы"))
         self.post = TeamPost.objects.create(
             title="Команда для игры",
             looking_for="Python-разработчик",

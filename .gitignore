@@ -17,6 +17,7 @@ ENV/
 local_settings.py
 /media/
 /staticfiles/
+backups/
 
 # Editor settings
 .vscode/

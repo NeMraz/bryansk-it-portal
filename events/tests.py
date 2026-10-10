@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -17,6 +18,7 @@ class EventPagesTests(TestCase):
             password="Valid-test-pass-123",
             is_staff=True,
         )
+        self.staff_user.groups.add(Group.objects.get(name="Организаторы событий"))
 
     def create_event(self, title, starts_at, **kwargs):
         return Event.objects.create(
@@ -127,7 +129,7 @@ class EventRegressionTests(TestCase):
         )
 
     def test_unpublished_event_is_available_to_staff(self):
-        moderator = make_user("event_staff", is_staff=True)
+        moderator = make_user("event_staff", role="organizer", is_staff=True)
         event = make_event(
             title="Только для сотрудников",
             is_published=False,
@@ -137,3 +139,54 @@ class EventRegressionTests(TestCase):
         response = self.client.get(event.get_absolute_url())
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, event.title)
+
+
+class CalendarFileTests(TestCase):
+    def test_calendar_file_escapes_text_and_folds_utf8_lines(self):
+        event = make_event(
+            title="Мастер-класс по Python",
+            place="Брянск, центр",
+            description="Описание; " + ("длинный текст " * 20),
+        )
+
+        response = self.client.get(reverse("events:ics", args=[event.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response["Content-Type"],
+            "text/calendar; charset=utf-8",
+        )
+        self.assertIn(".ics", response["Content-Disposition"])
+        text = response.content.decode("utf-8")
+        self.assertIn("BEGIN:VEVENT", text)
+        self.assertIn("SUMMARY:Мастер-класс по Python", text)
+        self.assertIn("LOCATION:Брянск\\, центр", text)
+        self.assertIn("DESCRIPTION:Описание\\;", text)
+        self.assertIn("\r\n", text)
+        self.assertTrue(
+            all(len(line.encode("utf-8")) <= 75 for line in text.split("\r\n"))
+        )
+        self.assertContains(
+            self.client.get(event.get_absolute_url()),
+            reverse("events:ics", args=[event.pk]),
+        )
+
+    def test_hidden_event_calendar_is_not_public(self):
+        event = make_event(is_published=False)
+
+        response = self.client.get(reverse("events:ics", args=[event.pk]))
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_staff_can_download_hidden_event_calendar(self):
+        moderator = make_user(
+            "calendar_event_staff",
+            role="organizer",
+            is_staff=True,
+        )
+        event = make_event(is_published=False)
+        self.client.force_login(moderator)
+
+        response = self.client.get(reverse("events:ics", args=[event.pk]))
+
+        self.assertEqual(response.status_code, 200)

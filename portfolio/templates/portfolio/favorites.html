@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+
+{% block title %}Избранное{% endblock %}
+
+{% block content %}
+  <h1>Избранное</h1>
+  <div class="card-grid">
+    {% for project in projects %}
+      <div class="card">
+        {% if project.image %}
+          <img src="{{ project.image.url }}" alt="{{ project.title }}">
+        {% endif %}
+        <p><span class="badge stage-{{ project.stage }}">{{ project.get_stage_display }}</span></p>
+        <h3><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h3>
+        <p class="meta">
+          <a href="{% url 'accounts:profile' project.author.id %}">{{ project.author.username }}</a>
+          · голосов: {{ project.votes_count }}
+        </p>
+      </div>
+    {% empty %}
+      <p>В избранном пока пусто. Нажимайте «В избранное» на страницах проектов,
+         чтобы сохранять понравившиеся.</p>
+    {% endfor %}
+  </div>
+{% endblock %}

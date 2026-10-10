@@ -1,5 +1,7 @@
 {% extends 'base.html' %}
 
+{% block title %}Проекты школьников{% endblock %}
+
 {% block content %}
   <h1>Проекты школьников</h1>
 
@@ -15,9 +17,17 @@
         </option>
       {% endfor %}
     </select>
+    <select name="stage">
+      <option value="">Любой этап</option>
+      {% for value, label in stages %}
+        <option value="{{ value }}" {% if value == stage %}selected{% endif %}>
+          {{ label }}
+        </option>
+      {% endfor %}
+    </select>
     <input type="hidden" name="sort" value="{{ sort }}">
     <button type="submit">Найти</button>
-    {% if q or selected_tag %}
+    {% if q or selected_tag or stage %}
       <a href="?sort={{ sort }}">Сбросить</a>
     {% endif %}
   </form>
@@ -29,7 +39,7 @@
     {% if sort == 'popular' %}<b>Популярные</b>{% else %}<a href="?{{ filter_query }}&amp;sort=popular">Популярные</a>{% endif %}
   </p>
 
-  {% if q or selected_tag %}
+  {% if q or selected_tag or stage %}
     <p>Найдено проектов: {{ page_obj.paginator.count }}</p>
   {% endif %}
 
@@ -45,6 +55,7 @@
         {% if project.image %}
           <img src="{{ project.image.url }}" alt="{{ project.title }}">
         {% endif %}
+        <p><span class="badge stage-{{ project.stage }}">{{ project.get_stage_display }}</span></p>
         <h2><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h2>
         <p>{{ project.description|truncatechars:150 }}</p>
         <p>
@@ -55,12 +66,12 @@
         <p>Голосов: {{ project.votes_count }} | Комментариев: {{ project.comments_count }}</p>
         <p>
           {% for tag in project.tags.all %}
-            <a class="tag" href="?q={{ q|urlencode }}&amp;tag={{ tag.id }}&amp;sort={{ sort }}">#{{ tag.name }}</a>
+            <a class="tag" href="?q={{ q|urlencode }}&amp;tag={{ tag.id }}{% if stage %}&amp;stage={{ stage }}{% endif %}&amp;sort={{ sort }}">#{{ tag.name }}</a>
           {% endfor %}
         </p>
       </div>
     {% empty %}
-      {% if q or selected_tag %}
+      {% if q or selected_tag or stage %}
         <p>Ничего не найдено. Попробуйте другой запрос или <a href="?sort={{ sort }}">сбросьте фильтры</a>.</p>
       {% else %}
         <p>Пока нет ни одного проекта. Будьте первым!</p>

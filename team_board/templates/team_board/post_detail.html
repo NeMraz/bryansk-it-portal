@@ -1,5 +1,13 @@
 {% extends 'base.html' %}
 
+{% block title %}{{ post.title }}{% endblock %}
+{% block meta %}
+  <meta name="description" content="Ищем: {{ post.looking_for }}. {{ post.description|truncatechars:120 }}">
+  <meta property="og:title" content="{{ post.title }}">
+  <meta property="og:description" content="Ищем: {{ post.looking_for }}. {{ post.description|truncatechars:120 }}">
+  <meta property="og:type" content="article">
+{% endblock %}
+
 {% block content %}
   <h1>{{ post.title }}</h1>
 
@@ -37,7 +45,7 @@
       </button>
     </form>
   {% endif %}
-  {% if user.is_staff %}
+  {% if perms.core.moderate_content %}
     <p><a href="{% url 'team_board:moderate' post.pk %}">Модерация</a></p>
   {% endif %}
 

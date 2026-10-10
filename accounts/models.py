@@ -17,6 +17,10 @@ class Profile(models.Model):
     city = models.CharField("Город", max_length=100, blank=True)
     interests = models.CharField("Интересы", max_length=200, blank=True)
     about = models.TextField("О себе", blank=True)
+    must_change_password = models.BooleanField(
+        "Нужно сменить пароль",
+        default=False,
+    )
     avatar = models.ImageField(
         "Аватар",
         upload_to="avatars/",
