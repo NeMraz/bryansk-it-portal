@@ -16,6 +16,9 @@ from django.contrib import admin
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 
+from io import BytesIO
+from PIL import Image
+
 User = get_user_model()
 
 NEW_PASSWORD = 'Another-Str0ng-Pass-2027'
@@ -59,8 +62,9 @@ class AccountsFlowTests(TestCase):
         profile = Profile.objects.create(user=user)
         self.client.force_login(user)
 
-        image_bytes = bytesIO()
-        image.new("RGB", (1, 1), color="blue").save(image_bytes, format="PNG")
+        image_bytes = BytesIO()
+        image = Image.new("RGB", (1, 1), "white")
+        image.save(image_bytes, format="PNG")
         response = self.client.post(
             reverse("accounts:profile_edit"),
             {
