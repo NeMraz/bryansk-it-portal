@@ -21,8 +21,9 @@ from core.models import AuditLog
 from portfolio.models import Project, Vote
 from core.roles import MANAGE_EVENTS, MODERATE, RESET_PASSWORDS
 
-from .forms import ProfileForm, RegisterForm
-from .models import Profile
+from .forms import ProfileForm, RegisterForm, SkillForm
+from .models import Profile, UserSkill
+from .stats import profile_stats
 
 
 def register(request):
@@ -40,35 +41,34 @@ def register(request):
 
 
 def profile_detail(request, user_id):
-    """Показывает профиль и только опубликованные проекты владельца."""
+    """Публичный профиль: данные, статистика, достижения, навыки и проекты."""
     owner = get_object_or_404(User, id=user_id)
     profile, _ = Profile.objects.get_or_create(user=owner)
-    projects = (
-        Project.objects.filter(
-            author=owner,
-            status=Project.Status.APPROVED,
-        )
-        .annotate(votes_count=Count("votes"))
-        .order_by("-created_at")
-    )
-    stats = {
-        "projects": projects.count(),
-        "votes": Vote.objects.filter(
-            project__author=owner,
-            project__status=Project.Status.APPROVED,
-        ).count(),
-    }
-    return render(
-        request,
-        "accounts/profile.html",
-        {
-            "owner": owner,
-            "profile": profile,
-            "projects": projects,
-            "stats": stats,
-        },
-    )
 
+    projects = (
+        Project.objects
+        .filter(author=owner, status=Project.Status.APPROVED)
+        .annotate(votes_count=Count('votes'))
+        .order_by('-created_at')
+    )
+    stats, badges = profile_stats(owner)
+    stat_items = [
+        ('Проектов', stats['projects']),
+        ('Голосов получено', stats['votes_received']),
+        ('Комментариев к проектам', stats['comments_received']),
+        ('Комментариев написано', stats['comments_written']),
+        ('Поддержал проектов', stats['votes_given']),
+        ('Навыков', stats['skills']),
+    ]
+    return render(request, 'accounts/profile.html', {
+        'owner': owner,
+        'profile': profile,
+        'projects': projects,
+        'stats': stats,
+        'stat_items': stat_items,
+        'badges': badges,
+        'skills': owner.skills.select_related('skill'),
+    })
 
 @login_required
 def profile_edit(request):
@@ -188,3 +188,44 @@ def password_reset_done(request, token):
             "password": reveal["password"],
         },
     )
+
+
+MAX_SKILLS = 50   # сколько навыков можно указать
+
+
+@login_required
+def skills_manage(request):
+    """Мои навыки: список и форма добавления навыка или смены уровня."""
+    if request.method == 'POST':
+        form = SkillForm(request.POST)
+        if form.is_valid():
+            skill = form.cleaned_data['skill']
+            level = form.cleaned_data['level']
+            existing = UserSkill.objects.filter(user=request.user, skill=skill).first()
+            if existing:
+                existing.level = level
+                existing.save(update_fields=['level'])
+                messages.success(request, f'Уровень навыка «{skill.name}» обновлён.')
+            elif request.user.skills.count() >= MAX_SKILLS:
+                messages.error(request, f'Можно указать не больше {MAX_SKILLS} навыков.')
+            else:
+                UserSkill.objects.create(user=request.user, skill=skill, level=level)
+                messages.success(request, f'Навык «{skill.name}» добавлен.')
+            return redirect('accounts:skills')
+    else:
+        form = SkillForm()
+    return render(request, 'accounts/skills.html', {
+        'form': form,
+        'user_skills': request.user.skills.select_related('skill'),
+        'max_skills': MAX_SKILLS,
+    })
+
+
+@login_required
+@require_POST
+def skill_delete(request, pk):
+    """Убирает навык из своего списка."""
+    item = get_object_or_404(UserSkill, pk=pk, user=request.user)  # чужой навык: 404
+    item.delete()
+    messages.info(request, 'Навык убран.')
+    return redirect('accounts:skills')

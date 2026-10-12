@@ -1,0 +1,40 @@
+{% extends 'base.html' %} 
+{% block title %}Мои навыки{% endblock %} 
+{% block content %}
+<h1>Мои навыки</h1>
+<p>
+  Навыки видны всем в вашем профиле. Нужного нет в списке? Напишите
+  администратору сайта, и его добавят в каталог.
+</p>
+<p class="meta">
+  <b>Начальный:</b> знаю основы, делал простые задания.
+  <b>Средний:</b> самостоятельно делаю проекты. <b>Продвинутый:</b> уверенно
+  решаю сложные задачи и могу помогать другим.
+</p>
+
+{% for item in user_skills %}
+<div class="skill-row">
+  <span class="skill-name">{{ item.skill.name }}</span>
+  <span class="badge level-{{ item.level }}">{{ item.get_level_display }}</span>
+  <form
+    method="post"
+    action="{% url 'accounts:skill_delete' item.pk %}"
+    style="display: inline"
+  >
+    {% csrf_token %}
+    <button type="submit" class="btn-outline btn-small">Убрать</button>
+  </form>
+</div>
+{% empty %}
+<p>Пока ничего не указано.</p>
+{% endfor %}
+<p class="meta">Указано: {{ user_skills|length }} из {{ max_skills }}.</p>
+
+<h2>Добавить навык или изменить уровень</h2>
+<form method="post">
+  {% csrf_token %} {{ form.as_p }}
+  <button type="submit">Сохранить</button>
+</form>
+
+<p><a href="{% url 'accounts:profile' user.id %}">← К моему профилю</a></p>
+{% endblock %}

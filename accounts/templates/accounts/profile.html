@@ -1,43 +1,56 @@
 {% extends 'base.html' %}
-
 {% block title %}{{ owner.username }}{% endblock %}
-
 {% block content %}
-<section class="page-header profile-head">
+  <div class="profile-head">
     {% if profile.avatar %}
-        <img class="avatar" src="{{ profile.avatar.url }}" alt="Аватар пользователя">
+      <img class="avatar" src="{{ profile.avatar.url }}" alt="Аватар">
     {% endif %}
     <div>
-        <h1>{{ owner.username }}</h1>
-        <p class="meta">Проектов: {{ stats.projects }} · Получено голосов: {{ stats.votes }}</p>
+      <h1>{{ owner.username }}</h1>
+      <p class="meta">На платформе с {{ owner.date_joined|date:"F Y" }}</p>
+      {% if badges %}
+        <p>
+          {% for emoji, name in badges %}
+            <span class="badge badge-award">{{ emoji }} {{ name }}</span>
+          {% endfor %}
+        </p>
+      {% endif %}
     </div>
-</section>
+  </div>
 
-<section class="info-block">
-    <p><b>Школа или центр:</b> {{ profile.school|default:"не указано" }}</p>
-    <p><b>Город:</b> {{ profile.city|default:"не указан" }}</p>
-    <p><b>Интересы:</b> {{ profile.interests|default:"не указаны" }}</p>
-    <p><b>О себе:</b> {{ profile.about|default:"пока пусто"|linebreaksbr }}</p>
+  <div class="stat-tiles">
+    {% for label, value in stat_items %}
+      <div class="stat-tile"><b>{{ value }}</b><span>{{ label }}</span></div>
+    {% endfor %}
+  </div>
 
-    {% if user == owner %}
-        <a href="{% url 'accounts:profile_edit' %}" class="button primary">Редактировать профиль</a>
-    {% endif %}
-</section>
+  <p><b>Школа или центр:</b> {{ profile.school|default:"не указано" }}</p>
+  <p><b>Город:</b> {{ profile.city|default:"не указан" }}</p>
+  <p><b>Интересы:</b> {{ profile.interests|default:"не указаны" }}</p>
+  <p><b>О себе:</b> {{ profile.about|default:"пока пусто"|linebreaksbr }}</p>
 
-<section>
-    <h2>Проекты автора</h2>
-    <div class="card-grid">
-        {% for project in projects %}
-            <article class="card">
-                {% if project.image %}
-                    <img src="{{ project.image.url }}" alt="{{ project.title }}">
-                {% endif %}
-                <h3><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h3>
-                <p class="meta">Голосов: {{ project.votes_count }}</p>
-            </article>
-        {% empty %}
-            <p>Пока нет опубликованных проектов.</p>
-        {% endfor %}
-    </div>
-</section>
+  {% if user == owner %}
+    <a class="btn" href="{% url 'accounts:profile_edit' %}">Редактировать профиль</a>
+  {% endif %}
+
+  <h2>Навыки</h2>
+  {% include 'accounts/_skills.html' with skills=skills %}
+  {% if user == owner %}
+    <p><a href="{% url 'accounts:skills' %}">Изменить навыки</a></p>
+  {% endif %}
+
+  <h2>Проекты автора</h2>
+  <div class="card-grid">
+    {% for project in projects %}
+      <div class="card">
+        {% if project.image %}
+          <img src="{{ project.image.url }}" alt="{{ project.title }}">
+        {% endif %}
+        <h3><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h3>
+        <p class="meta">Голосов: {{ project.votes_count }}</p>
+      </div>
+    {% empty %}
+      <p>Пока нет опубликованных проектов.</p>
+    {% endfor %}
+  </div>
 {% endblock %}

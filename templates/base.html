@@ -1,105 +1,105 @@
 {% load static %}
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{% block title %}Платформа школьников{% endblock %} · IT-Брянск</title>
     {% block meta %}
-        <meta name="description" content="Платформа школьников Брянской области: проекты, поиск команды и афиша мастер-классов и соревнований.">
-        <meta property="og:title" content="IT-Брянск: платформа школьников Брянской области">
-        <meta property="og:description" content="Публикуйте проекты, находите команду и узнавайте о мероприятиях региона.">
-        <meta property="og:type" content="website">
+    <meta name="description" content="Платформа школьников Брянской области: проекты, поиск команды и афиша мастер-классов и соревнований." />
+    <meta property="og:title" content="IT-Брянск: платформа школьников Брянской области" />
+    <meta property="og:description" content="Публикуйте проекты, находите команду и узнавайте о мероприятиях региона." />
+    <meta property="og:type" content="website" />
     {% endblock %}
-    <meta property="og:site_name" content="IT-Брянск">
-    <meta property="og:locale" content="ru_RU">
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%BB%3C/text%3E%3C/svg%3E">
-    <script>document.documentElement.classList.add('js');</script>
-    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=15">
-</head>
-<body>
+    <meta property="og:site_name" content="IT-Брянск" />
+    <meta property="og:locale" content="ru_RU" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%BB%3C/text%3E%3C/svg%3E" />
+    <script>document.documentElement.classList.add("js");</script>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=15" />
+  </head>
+  <body>
     <header class="site-header">
-        <div class="container header-inner">
-            <a class="logo" href="{% url 'home' %}">IT-Брянск</a>
+      <div class="container header-inner">
+        <a class="logo" href="{% url 'home' %}">IT-Брянск</a>
 
-            <button class="nav-toggle" type="button"
-                    aria-expanded="false" aria-controls="site-nav">Меню</button>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Меню</button>
 
-            <nav id="site-nav" class="site-nav" aria-label="Основное меню">
-                <a href="{% url 'home' %}">Главная</a>
-                <a href="{% url 'about' %}">О проекте</a>
-                <a href="{% url 'portfolio:list' %}">Проекты</a>
-                <a href="{% url 'team_board:list' %}">Команды</a>
-                <a href="{% url 'events:list' %}">Афиша</a>
+        <nav id="site-nav" class="site-nav" aria-label="Основное меню">
+          <a href="{% url 'home' %}">Главная</a>
+          <a href="{% url 'about' %}">О проекте</a>
+          <a href="{% url 'portfolio:list' %}">Проекты</a>
+          <a href="{% url 'team_board:list' %}">Команды</a>
+          <a href="{% url 'events:list' %}">Афиша</a>
 
-                {% if user.is_authenticated %}
-                    <a href="{% url 'notifications' %}">Уведомления{% if unread_count %} <span class="count">{{ unread_count }}</span>{% endif %}</a>
-                    <details class="dropdown">
-                        <summary>{{ user.username }}</summary>
-                        <div class="dropdown-menu">
-                            <a href="{% url 'accounts:profile' user.id %}">Мой профиль</a>
-                            <a href="{% url 'portfolio:my' %}">Мои проекты</a>
-                            <a href="{% url 'portfolio:favorites' %}">Избранное</a>
-                            <a href="{% url 'team_board:my' %}">Мои объявления</a>
-                            <a href="{% url 'accounts:password_change' %}">Сменить пароль</a>
-                            <form class="logout-form" method="post" action="{% url 'accounts:logout' %}">
-                                {% csrf_token %}
-                                <button type="submit">Выйти</button>
-                            </form>
-                        </div>
-                    </details>
-                {% else %}
-                    <a href="{% url 'accounts:login' %}">Войти</a>
-                    <a class="btn btn-small" href="{% url 'accounts:register' %}">Регистрация</a>
-                {% endif %}
-            </nav>
-        </div>
+          {% if user.is_authenticated %}
+          <a href="{% url 'notifications' %}">Уведомления{% if unread_count %} <span class="count">{{ unread_count }}</span>{% endif %}</a>
+          <details class="dropdown">
+            <summary>{{ user.username }}</summary>
+            <div class="dropdown-menu">
+              <a href="{% url 'accounts:profile' user.id %}">Мой профиль</a>
+              <a href="{% url 'accounts:skills' %}">Мои навыки</a>
+              <a href="{% url 'portfolio:my' %}">Мои проекты</a>
+              <a href="{% url 'portfolio:favorites' %}">Избранное</a>
+              <a href="{% url 'team_board:my' %}">Мои объявления</a>
+              <a href="{% url 'accounts:password_change' %}">Сменить пароль</a>
+              <form class="logout-form" method="post" action="{% url 'accounts:logout' %}">
+                {% csrf_token %}
+                <button type="submit">Выйти</button>
+              </form>
+            </div>
+          </details>
+          {% else %}
+          <a href="{% url 'accounts:login' %}">Войти</a>
+          <a class="btn btn-small" href="{% url 'accounts:register' %}">Регистрация</a>
+          {% endif %}
+        </nav>
+      </div>
     </header>
 
     {% if perms.core.moderate_content or perms.core.reset_passwords or perms.events.change_event %}
-        <div class="staff-bar">
-            <div class="container">
-                {% if perms.core.moderate_content %}
-                    Модератор:
-                    <a href="{% url 'portfolio:moderation' %}">проекты</a>
-                    <a href="{% url 'team_board:moderation' %}">объявления</a>
-                    <a href="{% url 'core:reports' %}">жалобы</a>
-                {% endif %}
-                {% if perms.core.reset_passwords %}
-                    <a href="{% url 'accounts:password_reset_tool' %}">сброс паролей</a>
-                {% endif %}
-                {% if perms.events.change_event %}
-                    <a href="{% url 'admin:events_event_changelist' %}">афиша: управление</a>
-                {% endif %}
-            </div>
-        </div>
+    <div class="staff-bar">
+      <div class="container">
+        {% if perms.core.moderate_content %}
+        Модератор:
+        <a href="{% url 'portfolio:moderation' %}">проекты</a>
+        <a href="{% url 'team_board:moderation' %}">объявления</a>
+        <a href="{% url 'core:reports' %}">жалобы</a>
+        {% endif %}
+        {% if perms.core.reset_passwords %}
+        <a href="{% url 'accounts:password_reset_tool' %}">сброс паролей</a>
+        {% endif %}
+        {% if perms.events.change_event %}
+        <a href="{% url 'admin:events_event_changelist' %}">афиша: управление</a>
+        {% endif %}
+      </div>
+    </div>
     {% endif %}
 
     <main class="container">
-        {% if messages %}
-            <ul class="messages">
-                {% for message in messages %}
-                    <li class="{{ message.tags }}">{{ message }}</li>
-                {% endfor %}
-            </ul>
-        {% endif %}
+      {% if messages %}
+      <ul class="messages">
+        {% for message in messages %}
+        <li class="{{ message.tags }}">{{ message }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
 
-        {% block content %}{% endblock %}
+      {% block content %}{% endblock %}
     </main>
 
     <footer class="site-footer">
-        <div class="container">
-            <p>IT-Брянск: платформа школьников Брянской области</p>
-            <p>
-                <a href="{% url 'portfolio:list' %}">Проекты</a> ·
-                <a href="{% url 'team_board:list' %}">Команды</a> ·
-                <a href="{% url 'events:list' %}">Афиша</a>
-            </p>
-            <p><a href="{% url 'privacy' %}">Политика обработки персональных данных</a></p>
-            <p>© {% now "Y" %}</p>
-        </div>
+      <div class="container">
+        <p>IT-Брянск: платформа школьников Брянской области</p>
+        <p>
+          <a href="{% url 'portfolio:list' %}">Проекты</a> ·
+          <a href="{% url 'team_board:list' %}">Команды</a> ·
+          <a href="{% url 'events:list' %}">Афиша</a>
+        </p>
+        <p><a href="{% url 'privacy' %}">Политика обработки персональных данных</a></p>
+        <p>© {% now "Y" %}</p>
+      </div>
     </footer>
 
     <script src="{% static 'js/script.js' %}?v=15" defer></script>
-</body>
+  </body>
 </html>

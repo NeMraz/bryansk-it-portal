@@ -1,0 +1,13 @@
+{# Навыки по категориям. Нужна переменная skills: навыки пользователя #}
+{% regroup skills by skill.get_category_display as groups %}
+{% for group in groups %}
+  <p class="skill-group">
+    <b>{{ group.grouper }}:</b>
+    {% for item in group.list %}
+      <span class="skill-chip">{{ item.skill.name }}
+        <span class="badge level-{{ item.level }}">{{ item.get_level_display }}</span></span>
+    {% endfor %}
+  </p>
+{% empty %}
+  <p class="meta">Навыки не указаны.</p>
+{% endfor %}

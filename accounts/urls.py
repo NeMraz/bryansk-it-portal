@@ -33,6 +33,8 @@ urlpatterns = [
         views.password_reset_done,
         name="password_reset_done",
     ),
+    path('skills/', views.skills_manage, name='skills'),
+    path('skills/<int:pk>/delete/', views.skill_delete, name='skill_delete'),
     path("profile/edit/", views.profile_edit, name="profile_edit"),
     path("profile/<int:user_id>/", views.profile_detail, name="profile"),
 ]

@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.utils.crypto import get_random_string
 from PIL import Image, ImageDraw
 
-from accounts.models import Profile
+from accounts.models import Profile, Skill, UserSkill
 from core.models import Report
 from core.roles import ROLE_GROUPS
 from events.models import Event
@@ -266,6 +266,18 @@ TEAM_POSTS = (
     },
 )
 
+DEMO_SKILLS = {
+    'demo_alisa': [('Python', 'intermediate'), ('Telegram-боты', 'intermediate'),
+                   ('Pygame', 'beginner'), ('Git и GitHub', 'beginner')],
+    'demo_dima': [('Arduino', 'advanced'), ('ESP32', 'intermediate'),
+                  ('Электроника и пайка', 'intermediate'), ('Python', 'beginner')],
+    'demo_katya': [('HTML и CSS', 'advanced'), ('Дизайн интерфейсов', 'intermediate'),
+                   ('JavaScript', 'beginner'), ('Django', 'beginner')],
+    'demo_misha': [('Робототехника', 'advanced'), ('3D-печать', 'intermediate'),
+                   ('3D-моделирование', 'intermediate'), ('Arduino', 'intermediate'),
+                   ('C++', 'beginner')],
+}
+
 # Дней от сегодня, название, тип, место и описание.
 EVENTS = (
     (
@@ -428,25 +440,21 @@ class Command(BaseCommand):
     def create_users(self, password):
         User = get_user_model()
         users = {}
-        moderator_group = Group.objects.get(name=ROLE_GROUPS["moderator"])
         for username, school, city, interests, about, is_moderator in USERS:
             user, _ = User.objects.get_or_create(username=username)
-            user.set_password(password)
-            user.is_staff = False
-            user.is_superuser = False
-            user.save(update_fields=["password", "is_staff", "is_superuser"])
-            user.groups.remove(moderator_group)
+            user.set_password(password)   # при каждом запуске пароль обновляется
+            user.save()
             if is_moderator:
-                user.groups.add(moderator_group)
-            Profile.objects.update_or_create(
-                user=user,
-                defaults={
-                    "school": school,
-                    "city": city,
-                    "interests": interests,
-                    "about": about,
-                },
-            )
+                user.groups.add(Group.objects.get(name=ROLE_GROUPS['moderator']))
+            Profile.objects.update_or_create(user=user, defaults={
+                'school': school, 'city': city,
+                'interests': interests, 'about': about,
+            })
+            for skill_name, level in DEMO_SKILLS.get(username, []):
+                UserSkill.objects.get_or_create(
+                    user=user, skill=Skill.objects.get(name=skill_name),
+                    defaults={'level': level},
+                )
             users[username] = user
         return users
 

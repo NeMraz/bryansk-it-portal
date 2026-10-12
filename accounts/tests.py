@@ -1,20 +1,24 @@
-from io import BytesIO
-from tempfile import TemporaryDirectory
-
-from django.contrib import admin
 from django.contrib.auth import get_user_model
-from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
-from PIL import Image
 
 from core.factories import PASSWORD, make_project, make_user
 from core.models import AuditLog
-from portfolio.models import Vote
+from portfolio.models import Comment, Vote
 
-from .models import Profile
+from .models import Profile, Skill, UserSkill
+from .stats import profile_stats
+from .views import MAX_SKILLS
 
-NEW_PASSWORD = "Another-Str0ng-Pass-2027"
+from tempfile import TemporaryDirectory
+
+from django.contrib import admin
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+
+User = get_user_model()
+
+NEW_PASSWORD = 'Another-Str0ng-Pass-2027'
 
 
 class AccountsFlowTests(TestCase):
@@ -55,8 +59,8 @@ class AccountsFlowTests(TestCase):
         profile = Profile.objects.create(user=user)
         self.client.force_login(user)
 
-        image_bytes = BytesIO()
-        Image.new("RGB", (1, 1), color="blue").save(image_bytes, format="PNG")
+        image_bytes = bytesIO()
+        image.new("RGB", (1, 1), color="blue").save(image_bytes, format="PNG")
         response = self.client.post(
             reverse("accounts:profile_edit"),
             {
@@ -196,8 +200,9 @@ class ProfileProjectsTests(TestCase):
 
         self.assertContains(response, "Видимый проект")
         self.assertNotContains(response, "Скрытый проект")
-        self.assertEqual(response.context["stats"], {"projects": 1, "votes": 1})
-        self.assertContains(response, "Получено голосов: 1")
+        self.assertEqual(response.context['stats']['projects'], 1)
+        self.assertEqual(response.context['stats']['votes_received'], 1)
+        self.assertEqual(response.context['stats']['votes_received'], 1)
 
 
 class PasswordChangeTests(TestCase):
@@ -449,3 +454,106 @@ class PasswordResetByAdminTests(TestCase):
         self.assertTrue(audit_admin.has_view_permission(request, entry))
         self.assertFalse(audit_admin.has_change_permission(request, entry))
         self.assertFalse(audit_admin.has_delete_permission(request, entry))
+
+class SkillsTests(TestCase):
+    def setUp(self):
+        self.user = make_user('anna')
+        self.python = Skill.objects.get(name='Python')
+        self.url = reverse('accounts:skills')
+
+    def test_catalog_is_loaded(self):
+        """Каталог навыков загружен автоматически"""
+        self.assertGreaterEqual(Skill.objects.count(), 20)
+
+    def test_skills_page_requires_login(self):
+        """Страница навыков только для вошедших"""
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    def test_user_adds_skill_with_level(self):
+        """Пользователь добавляет навык с уровнем"""
+        self.client.force_login(self.user)
+        response = self.client.post(self.url, {'skill': self.python.pk, 'level': 'beginner'})
+        self.assertRedirects(response, self.url)
+        item = UserSkill.objects.get()
+        self.assertEqual((item.user, item.skill, item.level),
+                         (self.user, self.python, 'beginner'))
+
+    def test_adding_same_skill_updates_level(self):
+        """Повторное добавление навыка меняет уровень, а не создаёт дубль"""
+        self.client.force_login(self.user)
+        self.client.post(self.url, {'skill': self.python.pk, 'level': 'beginner'})
+        self.client.post(self.url, {'skill': self.python.pk, 'level': 'advanced'})
+        self.assertEqual(UserSkill.objects.count(), 1)
+        self.assertEqual(UserSkill.objects.get().level, 'advanced')
+
+    def test_invalid_level_is_rejected(self):
+        """Несуществующий уровень не принимается"""
+        self.client.force_login(self.user)
+        self.client.post(self.url, {'skill': self.python.pk, 'level': 'guru'})
+        self.assertEqual(UserSkill.objects.count(), 0)
+
+    def test_skill_limit(self):
+        """Больше 15 навыков указать нельзя"""
+        skills = [
+            Skill.objects.get_or_create(name=f'Тестовый навык {n}')[0]
+            for n in range(MAX_SKILLS + 1)
+        ]
+        for skill in skills[:MAX_SKILLS]:
+            UserSkill.objects.create(user=self.user, skill=skill)
+        self.client.force_login(self.user)
+        self.client.post(self.url, {'skill': skills[MAX_SKILLS].pk, 'level': 'beginner'})
+        self.assertEqual(UserSkill.objects.filter(user=self.user).count(), MAX_SKILLS)
+
+    def test_user_deletes_only_own_skill(self):
+        """Удалить можно только свой навык"""
+        mine = UserSkill.objects.create(user=self.user, skill=self.python)
+        other = UserSkill.objects.create(user=make_user('boris'), skill=self.python)
+        self.client.force_login(self.user)
+        self.assertEqual(
+            self.client.post(reverse('accounts:skill_delete', args=[other.pk])).status_code, 404
+        )
+        self.assertTrue(UserSkill.objects.filter(pk=other.pk).exists())
+        self.client.post(reverse('accounts:skill_delete', args=[mine.pk]))
+        self.assertFalse(UserSkill.objects.filter(pk=mine.pk).exists())
+
+    def test_skills_are_public_on_profile(self):
+        """Навыки и уровни видны всем в профиле"""
+        UserSkill.objects.create(user=self.user, skill=self.python, level='intermediate')
+        response = self.client.get(reverse('accounts:profile', args=[self.user.id]))
+        self.assertContains(response, 'Python')
+        self.assertContains(response, 'Средний')
+
+
+class ProfileStatsTests(TestCase):
+    def test_stats_count_only_public_activity(self):
+        """В статистику идут только опубликованные проекты и их комментарии"""
+        author = make_user('author')
+        fan = make_user('fan')
+        project = make_project(author)
+        make_project(author, approved=False)   # скрытый проект не учитывается
+        Vote.objects.create(project=project, user=fan)
+        Comment.objects.create(project=project, author=fan, text='Класс!')
+        Comment.objects.create(project=project, author=author, text='Спасибо')
+
+        stats, badges = profile_stats(author)
+        self.assertEqual(stats['projects'], 1)
+        self.assertEqual(stats['votes_received'], 1)
+        self.assertEqual(stats['comments_received'], 1)   # свой комментарий не считается
+        self.assertEqual(stats['comments_written'], 1)
+        self.assertIn('Первый проект', [name for _, name in badges])
+
+    def test_three_projects_badge(self):
+        """Три проекта дают достижение"""
+        author = make_user('author')
+        for number in range(3):
+            make_project(author, title=f'Проект {number}')
+        _, badges = profile_stats(author)
+        self.assertIn('Автор трёх проектов', [name for _, name in badges])
+
+    def test_profile_page_shows_stats_and_badges(self):
+        """Профиль показывает плитки статистики и достижения"""
+        author = make_user('author')
+        make_project(author)
+        response = self.client.get(reverse('accounts:profile', args=[author.id]))
+        self.assertContains(response, 'Голосов получено')
+        self.assertContains(response, 'Первый проект')
