@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Profile, Skill, UserSkill
+from .models import PortfolioItem, Profile, ProfileComment, Skill, UserSkill
 
 admin.site.register(Profile)
 
@@ -16,3 +16,15 @@ class SkillAdmin(admin.ModelAdmin):
 class UserSkillAdmin(admin.ModelAdmin):
     list_display = ('user', 'skill', 'level')
     list_filter = ('level',)
+
+
+@admin.register(PortfolioItem)
+class PortfolioItemAdmin(admin.ModelAdmin):
+    list_display = ('title', 'user', 'kind', 'year')
+    list_filter = ('kind',)
+    search_fields = ('title', 'description')
+
+
+@admin.register(ProfileComment)
+class ProfileCommentAdmin(admin.ModelAdmin):
+    list_display = ('owner', 'author', 'created_at')

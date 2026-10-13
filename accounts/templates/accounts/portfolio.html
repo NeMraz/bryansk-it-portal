@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}Моё мини-портфолио{% endblock %}
+{% block content %}
+  <h1>Моё мини-портфолио</h1>
+  <p>Расскажите о достижениях и работах вне платформы: конкурсы, курсы, сертификаты.
+     Записи видны всем в вашем профиле. Не пишите в них телефон, адрес и другие личные данные.</p>
+
+  {% for item in items %}
+    <div class="card">
+      <p><span class="badge">{{ item.get_kind_display }}</span> · {{ item.year }}</p>
+      <h3>{{ item.title }}</h3>
+      {% if item.description %}<p>{{ item.description|linebreaksbr }}</p>{% endif %}
+      {% if item.url %}<p class="meta">Ссылка: {{ item.url_domain }}</p>{% endif %}
+      <a href="{% url 'accounts:portfolio_edit' item.pk %}">Изменить</a>
+      <form method="post" action="{% url 'accounts:portfolio_delete' item.pk %}" style="display:inline"
+            onsubmit="return confirm('Удалить запись?');">
+        {% csrf_token %}
+        <button type="submit" class="btn-outline btn-small">Удалить</button>
+      </form>
+    </div>
+  {% empty %}
+    <p>Пока записей нет.</p>
+  {% endfor %}
+  <p class="meta">Записей: {{ items|length }} из {{ max_items }}.</p>
+
+  <h2>Добавить запись</h2>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Добавить</button>
+  </form>
+  <p><a href="{% url 'accounts:profile' user.id %}">← К моему профилю</a></p>
+{% endblock %}

@@ -2,7 +2,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
 
-from .models import Profile, Skill, UserSkill
+from .models import PortfolioItem, Profile, ProfileComment, Skill, UserSkill
 
 
 User = get_user_model()
@@ -28,7 +28,7 @@ class ProfileForm(forms.ModelForm):
 
     class Meta:
         model = Profile
-        fields = ("school", "city", "interests", "about", "avatar")
+        fields = ("school", "city", "interests", "about", "avatar", 'allow_comments')
 
 
 class SkillForm(forms.Form):
@@ -47,3 +47,25 @@ class SkillForm(forms.Form):
         self.fields['skill'].label_from_instance = (
             lambda obj: f'{obj.get_category_display()}: {obj.name}'
         )
+
+
+class PortfolioItemForm(forms.ModelForm):
+    """Форма записи мини-портфолио."""
+
+    class Meta:
+        model = PortfolioItem
+        fields = ('kind', 'title', 'year', 'description', 'url')
+        widgets = {'description': forms.Textarea(attrs={'rows': 3})}
+        help_texts = {
+            'url': 'Необязательно. Ссылка на работу, сертификат или страницу конкурса (http:// или https://).',
+        }
+
+
+class WallCommentForm(forms.ModelForm):
+    """Форма комментария на стене профиля."""
+
+    class Meta:
+        model = ProfileComment
+        fields = ('text',)
+        labels = {'text': 'Ваш комментарий'}
+        widgets = {'text': forms.Textarea(attrs={'rows': 3})}

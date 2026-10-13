@@ -39,6 +39,32 @@
     <p><a href="{% url 'accounts:skills' %}">Изменить навыки</a></p>
   {% endif %}
 
+  <h2 id="portfolio">Мини-портфолио</h2>
+  {% for item in portfolio_items %}
+    <div class="card">
+      <p><span class="badge">{{ item.get_kind_display }}</span> · {{ item.year }}</p>
+      <h3>{{ item.title }}</h3>
+      {% if item.description %}<p>{{ item.description|linebreaksbr }}</p>{% endif %}
+      {% if item.url %}
+        <p>
+          <a href="{{ item.url }}" target="_blank" rel="nofollow noopener noreferrer">Открыть ссылку ({{ item.url_domain }}) ↗</a>
+        </p>
+      {% endif %}
+      {% if user.is_authenticated and user != owner %}
+        <p class="meta"><a href="{% url 'core:report' 'portfolio_item' item.pk %}">Пожаловаться</a></p>
+      {% endif %}
+    </div>
+  {% empty %}
+    <p class="meta">Записей пока нет.</p>
+  {% endfor %}
+  {% if portfolio_items %}
+    <p class="meta">Ссылки ведут на внешние сайты, за их содержание платформа не отвечает.
+       Не вводите там пароли и личные данные.</p>
+  {% endif %}
+  {% if user == owner %}
+    <p><a href="{% url 'accounts:portfolio' %}">Управлять мини-портфолио</a></p>
+  {% endif %}
+  
   <h2>Проекты автора</h2>
   <div class="card-grid">
     {% for project in projects %}
@@ -53,4 +79,48 @@
       <p>Пока нет опубликованных проектов.</p>
     {% endfor %}
   </div>
+  <section id="wall">
+    <h2>Комментарии ({{ wall_comments|length }})</h2>
+
+    {% if user.is_authenticated %}
+      {% if profile.allow_comments %}
+        <form method="post" action="{% url 'accounts:wall_create' owner.pk %}">
+          {% csrf_token %}
+          {{ wall_form.as_p }}
+          <button type="submit">Отправить</button>
+        </form>
+      {% else %}
+        <p class="meta">Владелец отключил комментарии в профиле.</p>
+      {% endif %}
+    {% else %}
+      <p><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы оставить комментарий.</p>
+    {% endif %}
+
+    {% for comment in wall_comments %}
+      <div class="comment">
+        <p>
+          <a href="{% url 'accounts:profile' comment.author.id %}">{{ comment.author.username }}</a>
+          | {{ comment.created_at|date:"d.m.Y H:i" }}
+          {% if comment.edited_at %}<span class="meta">(изменён)</span>{% endif %}
+        </p>
+        <p>{{ comment.text|linebreaksbr }}</p>
+
+        {% if comment.editable %}
+          <a href="{% url 'accounts:wall_edit' comment.pk %}">Изменить</a>
+        {% endif %}
+        {% if user == comment.author or user == owner or perms.core.moderate_content %}
+          <form method="post" action="{% url 'accounts:wall_delete' comment.pk %}" style="display:inline"
+                onsubmit="return confirm('Удалить комментарий?');">
+            {% csrf_token %}
+            <button type="submit" class="btn-outline btn-small">Удалить</button>
+          </form>
+        {% endif %}
+        {% if user.is_authenticated and user != comment.author %}
+          <a href="{% url 'core:report' 'profile_comment' comment.pk %}">Пожаловаться</a>
+        {% endif %}
+      </div>
+    {% empty %}
+      <p class="meta">Комментариев пока нет.</p>
+    {% endfor %}
+  </section>
 {% endblock %}

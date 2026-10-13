@@ -10,6 +10,8 @@ class Report(models.Model):
         COMMENT = "comment", "Комментарий"
         TEAM_POST = "team_post", "Объявление"
         RESPONSE = "response", "Отклик"
+        PORTFOLIO_ITEM = 'portfolio_item', 'Запись портфолио'
+        PROFILE_COMMENT = 'profile_comment', 'Комментарий в профиле'
 
     class Reason(models.TextChoices):
         SPAM = "spam", "Спам или реклама"

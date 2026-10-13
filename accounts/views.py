@@ -11,18 +11,23 @@ from django.db.models import Count
 from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
+from django.utils import timezone
 from django.utils.crypto import get_random_string
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
+from core.editing import EDIT_WINDOW_MINUTES, can_edit, mark_editable
+from core.notifications import notify
+from core.throttle import too_many
 from core.decorators import perm_required
 from core.models import AuditLog
 from portfolio.models import Project, Vote
 from core.roles import MANAGE_EVENTS, MODERATE, RESET_PASSWORDS
 
-from .forms import ProfileForm, RegisterForm, SkillForm
-from .models import Profile, UserSkill
+from .forms import (PortfolioItemForm, ProfileForm, RegisterForm, SkillForm,
+                    WallCommentForm)
+from .models import PortfolioItem, Profile, ProfileComment, UserSkill
 from .stats import profile_stats
 
 
@@ -41,7 +46,7 @@ def register(request):
 
 
 def profile_detail(request, user_id):
-    """Публичный профиль: данные, статистика, достижения, навыки и проекты."""
+    """Публичный профиль: данные, статистика, навыки, портфолио, проекты и стена."""
     owner = get_object_or_404(User, id=user_id)
     profile, _ = Profile.objects.get_or_create(user=owner)
 
@@ -60,6 +65,9 @@ def profile_detail(request, user_id):
         ('Поддержал проектов', stats['votes_given']),
         ('Навыков', stats['skills']),
     ]
+    wall_comments = mark_editable(
+        list(owner.wall_comments.select_related('author')[:30]), request.user
+    )
     return render(request, 'accounts/profile.html', {
         'owner': owner,
         'profile': profile,
@@ -68,6 +76,9 @@ def profile_detail(request, user_id):
         'stat_items': stat_items,
         'badges': badges,
         'skills': owner.skills.select_related('skill'),
+        'portfolio_items': owner.portfolio_items.all(),
+        'wall_comments': wall_comments,
+        'wall_form': WallCommentForm(),
     })
 
 @login_required
@@ -229,3 +240,130 @@ def skill_delete(request, pk):
     item.delete()
     messages.info(request, 'Навык убран.')
     return redirect('accounts:skills')
+
+
+MAX_PORTFOLIO_ITEMS = 10
+
+
+@login_required
+def portfolio_manage(request):
+    """Мини-портфолио: список моих записей и форма добавления."""
+    form = PortfolioItemForm(
+        request.POST or None, initial={'year': timezone.localdate().year}
+    )
+    if request.method == 'POST':
+        if request.user.portfolio_items.count() >= MAX_PORTFOLIO_ITEMS:
+            messages.error(
+                request,
+                f'В мини-портфолио можно разместить не больше {MAX_PORTFOLIO_ITEMS} записей.'
+            )
+            return redirect('accounts:portfolio')
+        if too_many(PortfolioItem.objects.filter(user=request.user), limit=5, minutes=60):
+            messages.error(request, 'Вы добавили слишком много записей за час. Попробуйте позже.')
+            return redirect('accounts:portfolio')
+        if form.is_valid():
+            item = form.save(commit=False)
+            item.user = request.user
+            item.save()
+            messages.success(request, 'Запись добавлена в мини-портфолио.')
+            return redirect('accounts:portfolio')
+    return render(request, 'accounts/portfolio.html', {
+        'form': form,
+        'items': request.user.portfolio_items.all(),
+        'max_items': MAX_PORTFOLIO_ITEMS,
+    })
+
+
+@login_required
+def portfolio_edit(request, pk):
+    """Редактирование своей записи портфолио."""
+    item = get_object_or_404(PortfolioItem, pk=pk, user=request.user)  # чужая: 404
+    form = PortfolioItemForm(request.POST or None, instance=item)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(request, 'Запись обновлена.')
+        return redirect('accounts:portfolio')
+    return render(request, 'core/edit_text.html', {
+        'title': 'Изменить запись портфолио',
+        'form': form,
+        'cancel_url': reverse('accounts:portfolio'),
+    })
+
+
+@login_required
+@require_POST
+def portfolio_delete(request, pk):
+    """Удаление своей записи портфолио."""
+    item = get_object_or_404(PortfolioItem, pk=pk, user=request.user)
+    item.delete()
+    messages.info(request, 'Запись удалена.')
+    return redirect('accounts:portfolio')
+
+
+@login_required
+@require_POST
+def wall_comment_create(request, user_id):
+    """Комментарий на стене профиля."""
+    owner = get_object_or_404(User, pk=user_id)
+    profile, _ = Profile.objects.get_or_create(user=owner)
+    url = reverse('accounts:profile', args=[owner.id]) + '#wall'
+
+    if not profile.allow_comments:
+        messages.error(request, 'Владелец профиля отключил комментарии.')
+    elif too_many(ProfileComment.objects.filter(author=request.user), limit=5, minutes=1):
+        messages.error(request, 'Вы пишете слишком часто. Подождите минуту.')
+    else:
+        form = WallCommentForm(request.POST)
+        if form.is_valid():
+            comment = form.save(commit=False)
+            comment.owner = owner
+            comment.author = request.user
+            comment.save()
+            notify(owner, f'{request.user.username} оставил(а) комментарий в вашем профиле',
+                   url, actor=request.user)
+        else:
+            messages.error(request, 'Комментарий пустой или длиннее 500 символов.')
+    return redirect(url)
+
+
+@login_required
+@require_POST
+def wall_comment_delete(request, pk):
+    """Удалить комментарий может автор, владелец профиля или модератор."""
+    comment = get_object_or_404(ProfileComment, pk=pk)
+    allowed = (
+        request.user in (comment.author, comment.owner)
+        or request.user.has_perm(MODERATE)
+    )
+    if not allowed:
+        raise PermissionDenied
+    owner_id = comment.owner_id
+    comment.delete()
+    return redirect(reverse('accounts:profile', args=[owner_id]) + '#wall')
+
+
+@login_required
+def wall_comment_edit(request, pk):
+    """Автор исправляет свой комментарий в течение 15 минут."""
+    comment = get_object_or_404(ProfileComment, pk=pk)
+    url = reverse('accounts:profile', args=[comment.owner_id]) + '#wall'
+    if comment.author != request.user:
+        raise PermissionDenied
+    if not can_edit(comment, request.user):
+        messages.error(
+            request,
+            f'Комментарий можно изменить в течение {EDIT_WINDOW_MINUTES} минут после публикации.'
+        )
+        return redirect(url)
+
+    form = WallCommentForm(request.POST or None, instance=comment)
+    if request.method == 'POST' and form.is_valid():
+        comment = form.save(commit=False)
+        comment.edited_at = timezone.now()
+        comment.save()
+        return redirect(url)
+    return render(request, 'core/edit_text.html', {
+        'title': 'Изменить комментарий',
+        'form': form,
+        'cancel_url': url,
+    })

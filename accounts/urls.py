@@ -37,4 +37,10 @@ urlpatterns = [
     path('skills/<int:pk>/delete/', views.skill_delete, name='skill_delete'),
     path("profile/edit/", views.profile_edit, name="profile_edit"),
     path("profile/<int:user_id>/", views.profile_detail, name="profile"),
+    path('portfolio/', views.portfolio_manage, name='portfolio'),
+    path('portfolio/<int:pk>/edit/', views.portfolio_edit, name='portfolio_edit'),
+    path('portfolio/<int:pk>/delete/', views.portfolio_delete, name='portfolio_delete'),
+    path('profile/<int:user_id>/wall/', views.wall_comment_create, name='wall_create'),
+    path('wall/<int:pk>/edit/', views.wall_comment_edit, name='wall_edit'),
+    path('wall/<int:pk>/delete/', views.wall_comment_delete, name='wall_delete'),
 ]

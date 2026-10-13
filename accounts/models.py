@@ -1,7 +1,10 @@
+from urllib.parse import urlparse
+
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
-from core.validators import validate_image_size
+from core.validators import validate_http_url, validate_image_size
 
 
 class Profile(models.Model):
@@ -21,6 +24,7 @@ class Profile(models.Model):
         "Нужно сменить пароль",
         default=False,
     )
+    allow_comments = models.BooleanField('Разрешить комментарии в моём профиле', default=True)
     avatar = models.ImageField(
         "Аватар",
         upload_to="avatars/",
@@ -91,3 +95,64 @@ class UserSkill(models.Model):
 
     def __str__(self):
         return f'{self.user.username}: {self.skill.name} ({self.get_level_display()})'
+
+
+class PortfolioItem(models.Model):
+    """Запись мини-портфолио: достижение или работа вне платформы."""
+
+    class Kind(models.TextChoices):
+        CONTEST = 'contest', 'Конкурс или олимпиада'
+        COURSE = 'course', 'Курс или обучение'
+        AWARD = 'award', 'Сертификат или награда'
+        WORK = 'work', 'Работа вне платформы'
+        OTHER = 'other', 'Другое'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='portfolio_items', verbose_name='Пользователь',
+    )
+    kind = models.CharField('Тип', max_length=20, choices=Kind.choices, default=Kind.WORK)
+    title = models.CharField('Название', max_length=120)
+    year = models.PositiveSmallIntegerField(
+        'Год', validators=[MinValueValidator(2000), MaxValueValidator(2100)],
+    )
+    description = models.TextField('Описание', max_length=500, blank=True)
+    url = models.URLField('Ссылка', blank=True, validators=[validate_http_url])
+    created_at = models.DateTimeField('Дата добавления', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Запись портфолио'
+        verbose_name_plural = 'Записи портфолио'
+        ordering = ['-year', '-created_at']
+
+    def __str__(self):
+        return f'{self.user.username}: {self.title}'
+
+    @property
+    def url_domain(self):
+        """Сайт, на который ведёт ссылка (показываем рядом со ссылкой)."""
+        return urlparse(self.url).netloc
+
+
+class ProfileComment(models.Model):
+    """Комментарий на «стене» публичного профиля."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='wall_comments', verbose_name='Чей профиль',
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='written_wall_comments', verbose_name='Автор',
+    )
+    text = models.TextField('Текст', max_length=500)
+    created_at = models.DateTimeField('Дата', auto_now_add=True)
+    edited_at = models.DateTimeField('Изменён', null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Комментарий в профиле'
+        verbose_name_plural = 'Комментарии в профилях'
+        ordering = ['-created_at']   # новые сверху
+
+    def __str__(self):
+        return f'{self.author.username} -> {self.owner.username}: {self.text[:30]}'
