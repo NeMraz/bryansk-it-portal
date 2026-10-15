@@ -5,6 +5,7 @@ import zipfile
 from io import StringIO
 from pathlib import Path
 from unittest import mock
+from accounts.models import PortfolioItem, ProfileComment
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -817,3 +818,44 @@ class RobotsTests(TestCase):
         self.assertContains(response, "Disallow: /complaints/")
         self.assertContains(response, "Disallow: /projects/favorites/")
         self.assertNotContains(response, "Disallow: /\n")
+
+
+class NewReportKindsTests(TestCase):
+    def test_moderator_removes_reported_portfolio_item_and_wall_comment(self):
+        """Жалобы на запись портфолио и комментарий профиля, удаление модератором"""
+        owner = make_user('owner')
+        reporter = make_user('reporter')
+        moderator = make_user('mod', is_staff=True)
+        item = PortfolioItem.objects.create(user=owner, title='Запись', year=2025)
+        comment = ProfileComment.objects.create(
+            owner=owner, author=make_user('rude'), text='Грубый комментарий'
+        )
+
+        self.client.force_login(reporter)
+        for kind, target in (('portfolio_item', item), ('profile_comment', comment)):
+            self.client.post(
+                reverse('core:report', args=[kind, target.pk]),
+                {'reason': 'spam', 'details': ''},
+            )
+        self.assertEqual(Report.objects.count(), 2)
+
+        self.client.force_login(moderator)
+        queue = self.client.get(reverse('core:reports'))
+        self.assertContains(queue, 'Грубый комментарий')
+        for report in Report.objects.all():
+            self.client.post(
+                reverse('core:report_handle', args=[report.pk]), {'action': 'delete'}
+            )
+        self.assertFalse(PortfolioItem.objects.exists())
+        self.assertFalse(ProfileComment.objects.exists())
+
+    def test_cannot_report_own_portfolio_item(self):
+        """На свою запись портфолио пожаловаться нельзя"""
+        owner = make_user('owner')
+        item = PortfolioItem.objects.create(user=owner, title='Запись', year=2025)
+        self.client.force_login(owner)
+        self.client.post(
+            reverse('core:report', args=['portfolio_item', item.pk]),
+            {'reason': 'spam', 'details': ''},
+        )
+        self.assertEqual(Report.objects.count(), 0)

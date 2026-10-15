@@ -1,5 +1,9 @@
 import secrets
 
+from django.db.models import Count, Q
+from portfolio.models import Project, ProjectMember, Vote
+
+
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth import views as auth_views
@@ -52,12 +56,18 @@ def profile_detail(request, user_id):
 
     projects = (
         Project.objects
-        .filter(author=owner, status=Project.Status.APPROVED)
-        .annotate(votes_count=Count('votes'))
+        .filter(
+            Q(author=owner)
+            | Q(members__user=owner, members__status=ProjectMember.Status.ACCEPTED),
+            status=Project.Status.APPROVED,
+        )
+        .annotate(votes_count=Count('votes', distinct=True))
+        .distinct()
         .order_by('-created_at')
     )
     stats, badges = profile_stats(owner)
     stat_items = [
+        ('В командах проектов', stats['teams']),
         ('Проектов', stats['projects']),
         ('Голосов получено', stats['votes_received']),
         ('Комментариев к проектам', stats['comments_received']),

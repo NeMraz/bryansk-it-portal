@@ -1,11 +1,16 @@
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 
-from portfolio.models import Comment, Project
+from accounts.models import PortfolioItem, ProfileComment
+from portfolio.models import Comment, Project, ProjectMember
 from team_board.models import Response, TeamPost
 
 
 MODELS = {
+    'team_application': ProjectMember,
+    'portfolio_item': PortfolioItem,
+    'profile_comment': ProfileComment,
     "project": Project,
     "comment": Comment,
     "team_post": TeamPost,
@@ -23,16 +28,22 @@ def get_target(report):
 
 def describe(kind, obj):
     """Возвращает автора, краткий текст и ссылку на материал."""
+    if kind == 'team_application':
+        return (obj.user, obj.message[:200] or 'Заявка без сообщения',
+                reverse('portfolio:team', args=[obj.project_id]))
     if kind == "project":
         return obj.author, obj.title, obj.get_absolute_url()
     if kind == "comment":
         return obj.author, obj.text[:200], obj.project.get_absolute_url() + "#comments"
     if kind == "team_post":
         return obj.author, obj.title, obj.get_absolute_url()
-    if kind == "response":
-        return obj.author, obj.message[:200], obj.post.get_absolute_url() + "#responses"
+    if kind == 'response':
+        return obj.author, obj.message[:200], obj.post.get_absolute_url() + '#responses'
+    if kind == 'portfolio_item':
+        return obj.user, obj.title, reverse('accounts:profile', args=[obj.user_id]) + '#portfolio'
+    if kind == 'profile_comment':
+        return obj.author, obj.text[:200], reverse('accounts:profile', args=[obj.owner_id]) + '#wall'
     raise Http404
-
 
 def find_reportable(kind, pk, user):
     """Находит опубликованный материал, на который пользователь вправе пожаловаться."""
@@ -53,6 +64,19 @@ def find_reportable(kind, pk, user):
             post__status=TeamPost.Status.APPROVED,
         )
         if obj.post.author != user:
+            if kind == 'team_application':
+                obj = get_object_or_404(
+                    ProjectMember.objects.select_related('project'),
+                    pk=pk,
+                    status__in=[ProjectMember.Status.APPLIED, ProjectMember.Status.REJECTED],
+                )
+                if obj.project.author != user:   # заявку видит только автор проекта
+                    raise Http404
+                return obj
             raise Http404
         return obj
+    if kind == 'portfolio_item':
+        return get_object_or_404(PortfolioItem, pk=pk)
+    if kind == 'profile_comment':
+        return get_object_or_404(ProfileComment, pk=pk)
     raise Http404

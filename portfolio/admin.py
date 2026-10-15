@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .models import Comment, Favorite, Project, Tag, Vote
-
+from .models import ProjectMember
 
 @admin.register(Tag)
 class TagAdmin(admin.ModelAdmin):
@@ -30,3 +30,8 @@ class VoteAdmin(admin.ModelAdmin):
 class FavoriteAdmin(admin.ModelAdmin):
     list_display = ("user", "project", "created_at")
     search_fields = ("user__username", "project__title")
+
+@admin.register(ProjectMember)
+class ProjectMemberAdmin(admin.ModelAdmin):
+    list_display = ('user', 'project', 'status', 'created_at')
+    list_filter = ('status',)

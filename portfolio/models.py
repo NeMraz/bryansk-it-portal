@@ -167,3 +167,40 @@ class Favorite(models.Model):
 
     def __str__(self):
         return f"{self.user.username}: {self.project.title}"
+
+
+class ProjectMember(models.Model):
+    """Участие пользователя в команде проекта: приглашение, заявка или членство."""
+
+    class Status(models.TextChoices):
+        INVITED = 'invited', 'Приглашён автором'
+        APPLIED = 'applied', 'Подал заявку'
+        ACCEPTED = 'accepted', 'В команде'
+        REJECTED = 'rejected', 'Заявка отклонена'
+        DECLINED = 'declined', 'Отказался от приглашения'
+
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE,
+        related_name='members', verbose_name='Проект',
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='project_memberships', verbose_name='Пользователь',
+    )
+    status = models.CharField(
+        'Статус', max_length=10,
+        choices=Status.choices, default=Status.INVITED,
+    )
+    message = models.TextField('Сообщение в заявке', max_length=500, blank=True)
+    created_at = models.DateTimeField('Дата', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Участник проекта'
+        verbose_name_plural = 'Участники проектов'
+        ordering = ['created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['project', 'user'], name='unique_project_member'),
+        ]
+
+    def __str__(self):
+        return f'{self.user.username} -> {self.project.title} ({self.get_status_display()})'

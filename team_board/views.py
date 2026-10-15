@@ -92,7 +92,7 @@ def post_create(request):
             )
             return redirect("team_board:my")
 
-        form = TeamPostForm(request.POST)
+        form = TeamPostForm(request.POST, user=request.user)
         if form.is_valid():
             post = form.save(commit=False)
             post.author = request.user
@@ -103,7 +103,7 @@ def post_create(request):
             )
             return redirect("team_board:my")
     else:
-        form = TeamPostForm()
+        form = 	TeamPostForm(user=request.user, initial={'project': request.GET.get('project')})
     return render(
         request,
         "team_board/post_form.html",
@@ -119,7 +119,7 @@ def post_edit(request, pk):
         raise PermissionDenied
 
     if request.method == "POST":
-        form = TeamPostForm(request.POST, instance=post)
+        form = TeamPostForm(request.POST, instance=post, user=request.user)
         if form.is_valid():
             post = form.save(commit=False)
             post.status = TeamPost.Status.PENDING
@@ -132,7 +132,7 @@ def post_edit(request, pk):
             )
             return redirect("team_board:my")
     else:
-        form = TeamPostForm(instance=post)
+        form = TeamPostForm(instance=post, user=request.user)
     return render(
         request,
         "team_board/post_form.html",

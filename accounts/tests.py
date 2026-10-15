@@ -2,6 +2,16 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from datetime import timedelta
+
+from django.utils import timezone
+
+from core.editing import EDIT_WINDOW_MINUTES
+from core.models import Notification
+
+from .models import PortfolioItem, ProfileComment
+from .views import MAX_PORTFOLIO_ITEMS
+
 from core.factories import PASSWORD, make_project, make_user
 from core.models import AuditLog
 from portfolio.models import Comment, Vote
@@ -561,3 +571,182 @@ class ProfileStatsTests(TestCase):
         response = self.client.get(reverse('accounts:profile', args=[author.id]))
         self.assertContains(response, 'Голосов получено')
         self.assertContains(response, 'Первый проект')
+
+
+class MiniPortfolioTests(TestCase):
+    def setUp(self):
+        self.user = make_user('anna')
+        self.url = reverse('accounts:portfolio')
+        self.data = {
+            'kind': 'contest', 'title': 'Школьный хакатон', 'year': 2026,
+            'description': 'Заняла второе место', 'url': 'https://example.com/diploma',
+        }
+
+    def test_requires_login(self):
+        """Управление портфолио только для вошедших"""
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    def test_user_adds_item(self):
+        """Пользователь добавляет запись"""
+        self.client.force_login(self.user)
+        response = self.client.post(self.url, self.data)
+        self.assertRedirects(response, self.url)
+        item = PortfolioItem.objects.get()
+        self.assertEqual((item.user, item.title, item.year), (self.user, 'Школьный хакатон', 2026))
+
+    def test_only_http_links_are_allowed(self):
+        """Принимаются только ссылки http и https"""
+        self.client.force_login(self.user)
+        for bad in ('javascript:alert(1)', 'ftp://example.com/file'):
+            with self.subTest(url=bad):
+                self.client.post(self.url, {**self.data, 'url': bad})
+        self.assertEqual(PortfolioItem.objects.count(), 0)
+
+    def test_link_without_scheme_gets_http(self):
+        """Ссылка без http:// дополняется автоматически"""
+        self.client.force_login(self.user)
+        self.client.post(self.url, {**self.data, 'url': 'example.com/diploma'})
+        self.assertEqual(PortfolioItem.objects.get().url, 'http://example.com/diploma')
+
+    def test_year_must_be_reasonable(self):
+        """Нереальный год не принимается"""
+        self.client.force_login(self.user)
+        self.client.post(self.url, {**self.data, 'year': 1990})
+        self.assertEqual(PortfolioItem.objects.count(), 0)
+
+    def test_item_limit(self):
+        """Больше 10 записей добавить нельзя"""
+        for number in range(MAX_PORTFOLIO_ITEMS):
+            PortfolioItem.objects.create(user=self.user, title=f'Запись {number}', year=2025)
+        self.client.force_login(self.user)
+        self.client.post(self.url, self.data)
+        self.assertEqual(PortfolioItem.objects.count(), MAX_PORTFOLIO_ITEMS)
+
+    def test_user_edits_and_deletes_only_own_item(self):
+        """Изменить и удалить можно только свою запись"""
+        mine = PortfolioItem.objects.create(user=self.user, title='Моя запись', year=2025)
+        other = PortfolioItem.objects.create(
+            user=make_user('boris'), title='Чужая запись', year=2025
+        )
+        self.client.force_login(self.user)
+        self.assertEqual(
+            self.client.get(reverse('accounts:portfolio_edit', args=[other.pk])).status_code, 404
+        )
+        self.assertEqual(
+            self.client.post(reverse('accounts:portfolio_delete', args=[other.pk])).status_code, 404
+        )
+        self.client.post(
+            reverse('accounts:portfolio_edit', args=[mine.pk]),
+            {**self.data, 'title': 'Новое название'},
+        )
+        mine.refresh_from_db()
+        self.assertEqual(mine.title, 'Новое название')
+        self.client.post(reverse('accounts:portfolio_delete', args=[mine.pk]))
+        self.assertFalse(PortfolioItem.objects.filter(pk=mine.pk).exists())
+
+    def test_items_are_public_with_safe_external_links(self):
+        """Записи видны всем, внешние ссылки открываются безопасно"""
+        PortfolioItem.objects.create(
+            user=self.user, title='Диплом хакатона', year=2026, url='https://example.com/d'
+        )
+        response = self.client.get(reverse('accounts:profile', args=[self.user.id]))
+        self.assertContains(response, 'Диплом хакатона')
+        self.assertContains(response, 'example.com')
+        self.assertContains(response, 'rel="nofollow noopener noreferrer"')
+
+
+class WallTests(TestCase):
+    def setUp(self):
+        self.owner = make_user('owner')
+        self.guest = make_user('guest')
+        self.moderator = make_user('mod', role='moderator')
+        self.create_url = reverse('accounts:wall_create', args=[self.owner.pk])
+
+    def make_comment(self, text='Привет'):
+        return ProfileComment.objects.create(owner=self.owner, author=self.guest, text=text)
+
+    def test_guest_comments_and_owner_is_notified(self):
+        """Гость пишет на стене, владелец получает уведомление"""
+        self.client.force_login(self.guest)
+        self.client.post(self.create_url, {'text': 'Классный профиль!'})
+        comment = ProfileComment.objects.get()
+        self.assertEqual((comment.owner, comment.author), (self.owner, self.guest))
+        self.assertEqual(Notification.objects.filter(recipient=self.owner).count(), 1)
+
+    def test_anonymous_cannot_comment(self):
+        """Аноним не может писать на стене"""
+        response = self.client.post(self.create_url, {'text': 'Привет'})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(ProfileComment.objects.count(), 0)
+
+    def test_comments_can_be_disabled(self):
+        """Владелец может отключить комментарии"""
+        Profile.objects.update_or_create(user=self.owner, defaults={'allow_comments': False})
+        self.client.force_login(self.guest)
+        self.client.post(self.create_url, {'text': 'Привет'})
+        self.assertEqual(ProfileComment.objects.count(), 0)
+
+    def test_text_is_escaped_and_limited(self):
+        """Код в тексте не выполняется, а длинный текст отклоняется"""
+        self.client.force_login(self.guest)
+        self.client.post(self.create_url, {'text': '<b>жирный</b>'})
+        self.client.post(self.create_url, {'text': 'а' * 501})
+        self.assertEqual(ProfileComment.objects.count(), 1)
+        response = self.client.get(reverse('accounts:profile', args=[self.owner.pk]))
+        self.assertNotContains(response, '<b>жирный</b>')
+        self.assertContains(response, '&lt;b&gt;')
+
+    def test_comments_are_throttled(self):
+        """Не больше 5 комментариев в минуту"""
+        self.client.force_login(self.guest)
+        for number in range(7):
+            self.client.post(self.create_url, {'text': f'Комментарий {number}'})
+        self.assertEqual(ProfileComment.objects.filter(author=self.guest).count(), 5)
+
+    def test_who_can_delete(self):
+        """Удалить могут автор, владелец профиля и модератор, но не посторонний"""
+        stranger = make_user('stranger')
+        comment = self.make_comment()
+        self.client.force_login(stranger)
+        url = reverse('accounts:wall_delete', args=[comment.pk])
+        self.assertEqual(self.client.post(url).status_code, 403)
+
+        for user in (self.guest, self.owner, self.moderator):
+            with self.subTest(user=user.username):
+                comment = self.make_comment()
+                self.client.force_login(user)
+                self.client.post(reverse('accounts:wall_delete', args=[comment.pk]))
+                self.assertFalse(ProfileComment.objects.filter(pk=comment.pk).exists())
+
+    def test_author_edits_comment_within_window(self):
+        """Автор исправляет комментарий в течение 15 минут, появляется пометка"""
+        comment = self.make_comment()
+        self.client.force_login(self.guest)
+        self.client.post(
+            reverse('accounts:wall_edit', args=[comment.pk]), {'text': 'Привет, исправил'}
+        )
+        comment.refresh_from_db()
+        self.assertEqual(comment.text, 'Привет, исправил')
+        self.assertIsNotNone(comment.edited_at)
+        response = self.client.get(reverse('accounts:profile', args=[self.owner.pk]))
+        self.assertContains(response, 'изменён')
+
+    def test_edit_window_is_limited(self):
+        """Через 15 минут комментарий изменить нельзя"""
+        comment = self.make_comment()
+        ProfileComment.objects.filter(pk=comment.pk).update(
+            created_at=timezone.now() - timedelta(minutes=EDIT_WINDOW_MINUTES + 1)
+        )
+        self.client.force_login(self.guest)
+        self.client.post(reverse('accounts:wall_edit', args=[comment.pk]), {'text': 'Поздно'})
+        comment.refresh_from_db()
+        self.assertEqual(comment.text, 'Привет')
+
+    def test_only_author_can_edit(self):
+        """Чужой комментарий изменить нельзя, даже владельцу профиля"""
+        comment = self.make_comment()
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse('accounts:wall_edit', args=[comment.pk]), {'text': 'Подделка'}
+        )
+        self.assertEqual(response.status_code, 403)

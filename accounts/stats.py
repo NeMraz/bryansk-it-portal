@@ -1,4 +1,4 @@
-from portfolio.models import Comment, Project, Vote
+from portfolio.models import Comment, Project, ProjectMember, Vote
 
 
 def profile_stats(owner):
@@ -17,10 +17,15 @@ def profile_stats(owner):
         ).count(),
         'votes_given': Vote.objects.filter(user=owner, project__status=approved).count(),
         'skills': owner.skills.count(),
+        'teams': ProjectMember.objects.filter(
+            user=owner, status=ProjectMember.Status.ACCEPTED, project__status=approved
+        ).count(),
     }
 
     # Достижения: (значок, название)
     badges = []
+    if stats['teams'] >= 1:
+        badges.append(('🤝', 'Командный игрок'))
     if stats['projects'] >= 1:
         badges.append(('🚀', 'Первый проект'))
     if stats['projects'] >= 3:

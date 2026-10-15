@@ -1,0 +1,89 @@
+{% extends 'base.html' %}
+{% block title %}Команда: {{ project.title }}{% endblock %}
+{% block content %}
+  <h1>Команда проекта «{{ project.title }}»</h1>
+  <p class="meta">В команде: {{ accepted|length }} из {{ max_team }} · свободных мест: {{ free_slots }}</p>
+
+  <h2>Заявки на вступление ({{ applications|length }})</h2>
+  {% for item in applications %}
+    <div class="card">
+      <h3><a href="{% url 'accounts:profile' item.user.id %}">{{ item.user.username }}</a></h3>
+      {% if item.message %}
+        <p>{{ item.message|linebreaksbr }}</p>
+      {% else %}
+        <p class="meta">Сообщение не оставлено.</p>
+      {% endif %}
+      <p><b>Навыки</b></p>
+      {% include 'accounts/_skills.html' with skills=item.user.skills.all %}
+
+      <form method="post" action="{% url 'portfolio:team_application' project.pk item.user.id %}">
+        {% csrf_token %}
+        <button type="submit" name="action" value="accept">Принять</button>
+        <button type="submit" name="action" value="reject" class="btn-outline">Отклонить</button>
+        <a href="{% url 'core:report' 'team_application' item.pk %}">Пожаловаться</a>
+      </form>
+    </div>
+  {% empty %}
+    <p class="meta">Новых заявок нет.</p>
+  {% endfor %}
+
+  <h2>Участники ({{ accepted|length }})</h2>
+  <ul class="team-list">
+    {% for item in accepted %}
+      <li>
+        <a href="{% url 'accounts:profile' item.user.id %}">{{ item.user.username }}</a>
+        <form method="post" action="{% url 'portfolio:team_remove' project.pk item.user.id %}" style="display:inline"
+              onsubmit="return confirm('Убрать участника из команды?');">
+          {% csrf_token %}
+          <button type="submit" class="btn-outline btn-small">Убрать</button>
+        </form>
+      </li>
+    {% empty %}
+      <li class="meta">Пока никого, кроме вас.</li>
+    {% endfor %}
+  </ul>
+
+  <h2>Приглашения без ответа ({{ invited|length }})</h2>
+  <ul class="team-list">
+    {% for item in invited %}
+      <li>
+        <a href="{% url 'accounts:profile' item.user.id %}">{{ item.user.username }}</a>
+        <form method="post" action="{% url 'portfolio:team_remove' project.pk item.user.id %}" style="display:inline">
+          {% csrf_token %}
+          <button type="submit" class="btn-outline btn-small">Отозвать</button>
+        </form>
+      </li>
+    {% empty %}
+      <li class="meta">Нет.</li>
+    {% endfor %}
+  </ul>
+
+  {% if project.status == 'approved' %}
+    <h2>Пригласить участника</h2>
+    <form method="post" action="{% url 'portfolio:team_invite' project.pk %}">
+      {% csrf_token %}
+      <p>
+        <label for="invite-username">Логин пользователя</label>
+        <input id="invite-username" type="text" name="username" maxlength="150" required>
+      </p>
+      <button type="submit">Пригласить</button>
+    </form>
+  {% else %}
+    <p class="meta">Приглашать и принимать заявки можно после публикации проекта.</p>
+  {% endif %}
+
+  <h2>Объявления «ищем людей»</h2>
+  <ul>
+    {% for post in posts %}
+      <li><a href="{{ post.get_absolute_url }}">{{ post.title }}</a>
+        ({{ post.get_status_display }}{% if not post.is_open %}, набор закрыт{% endif %})</li>
+    {% empty %}
+      <li class="meta">Объявлений пока нет.</li>
+    {% endfor %}
+  </ul>
+  {% if project.status == 'approved' %}
+    <p><a href="{% url 'team_board:create' %}?project={{ project.pk }}">Создать объявление</a></p>
+  {% endif %}
+
+  <p><a href="{{ project.get_absolute_url }}">← К проекту</a></p>
+{% endblock %}

@@ -1,5 +1,6 @@
 from urllib.parse import urlencode
 
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -15,12 +16,26 @@ from core.notifications import notify
 from core.decorators import perm_required
 from core.roles import MODERATE
 from core.throttle import too_many
+from core.editing import EDIT_WINDOW_MINUTES, can_edit, mark_editable
 
 from .forms import CommentForm, ModerationForm, ProjectForm
 from .models import Comment, Favorite, Project, Tag, Vote
 
+from django.contrib.auth import get_user_model
+from django.http import HttpResponseBadRequest
+
+from core.throttle import too_many
+
+from .models import ProjectMember
+from .team import (MAX_TEAM_SIZE, accept_member, apply_to_team, decline_invitation,
+                   is_team_member, reject_application, remove_member,
+                   send_invitation, team_context)
+
+User = get_user_model()
 
 moderator_required = perm_required(MODERATE)
+
+
 
 
 def project_list(request):
@@ -113,7 +128,10 @@ def project_detail(request, pk):
         "portfolio/project_detail.html",
         {
             "project": project,
-            "comments": project.comments.select_related("author"),
+                    **team_context(request, project),
+                    'comments': mark_editable(
+            list(project.comments.select_related('author')), request.user
+        ),
             "comment_form": CommentForm(),
             "votes_count": project.votes.count(),
             "user_voted": user_voted,
@@ -170,8 +188,8 @@ def comment_delete(request, pk):
 def vote_toggle(request, pk):
     """Поставить или снять голос за проект."""
     project = get_object_or_404(Project, pk=pk, status=Project.Status.APPROVED)
-    if project.author == request.user:
-        messages.error(request, "Нельзя голосовать за свой проект.")
+    if project.author == request.user or is_team_member(project, request.user):
+        messages.error(request, 'Нельзя голосовать за проект своей команды.')
         return redirect(project)
 
     vote, created = Vote.objects.get_or_create(project=project, user=request.user)
@@ -339,3 +357,151 @@ def moderate_project(request, pk):
         form = ModerationForm(initial={"comment": project.moderator_comment})
 
     return render(request, "portfolio/moderate.html", {"project": project, "form": form})
+
+
+@login_required
+def comment_edit(request, pk):
+    """Автор исправляет свой комментарий к проекту в течение 15 минут."""
+    comment = get_object_or_404(
+        Comment.objects.select_related('project'),
+        pk=pk, project__status=Project.Status.APPROVED,
+    )
+    url = comment.project.get_absolute_url() + '#comments'
+    if comment.author != request.user:
+        raise PermissionDenied
+    if not can_edit(comment, request.user):
+        messages.error(
+            request,
+            f'Комментарий можно изменить в течение {EDIT_WINDOW_MINUTES} минут после публикации.'
+        )
+        return redirect(url)
+
+    form = CommentForm(request.POST or None, instance=comment)
+    if request.method == 'POST' and form.is_valid():
+        comment = form.save(commit=False)
+        comment.edited_at = timezone.now()
+        comment.save()
+        return redirect(url)
+    return render(request, 'core/edit_text.html', {
+        'title': 'Изменить комментарий',
+        'form': form,
+        'cancel_url': url,
+    })
+
+@login_required
+def team_manage(request, pk):
+    """Управление командой (только автор): заявки, приглашения, участники."""
+    project = get_object_or_404(Project, pk=pk)
+    if project.author != request.user:
+        raise PermissionDenied
+
+    members = list(
+        project.members.select_related('user').prefetch_related('user__skills__skill')
+    )
+    accepted = [m for m in members if m.status == ProjectMember.Status.ACCEPTED]
+    return render(request, 'portfolio/team.html', {
+        'project': project,
+        'applications': [m for m in members if m.status == ProjectMember.Status.APPLIED],
+        'invited': [m for m in members if m.status == ProjectMember.Status.INVITED],
+        'accepted': accepted,
+        'free_slots': max(MAX_TEAM_SIZE - len(accepted), 0),
+        'max_team': MAX_TEAM_SIZE,
+        'posts': project.team_posts.all(),
+    })
+
+
+@login_required
+@require_POST
+def team_invite(request, pk):
+    """Автор приглашает пользователя по логину."""
+    project = get_object_or_404(Project, pk=pk, status=Project.Status.APPROVED)
+    if project.author != request.user:
+        raise PermissionDenied
+
+    username = request.POST.get('username', '').strip()
+    invitee = User.objects.filter(username__iexact=username).first()
+    pending = ProjectMember.objects.filter(
+        project__author=request.user, status=ProjectMember.Status.INVITED
+    )
+    if too_many(pending, limit=10, minutes=60):
+        messages.error(request, 'Вы отправили слишком много приглашений. Попробуйте позже.')
+    elif invitee is None:
+        messages.error(request, 'Пользователь с таким логином не найден.')
+    else:
+        ok, text = send_invitation(project, invitee)
+        (messages.success if ok else messages.error)(request, text)
+    return redirect('portfolio:team', pk=project.pk)
+
+
+@login_required
+@require_POST
+def team_apply(request, pk):
+    """Заявка на вступление в команду проекта."""
+    project = get_object_or_404(Project, pk=pk, status=Project.Status.APPROVED)
+    message = request.POST.get('message', '').strip()[:500]
+    applied = ProjectMember.objects.filter(
+        user=request.user, status=ProjectMember.Status.APPLIED
+    )
+    if too_many(applied, limit=5, minutes=60):
+        messages.error(request, 'Вы подали слишком много заявок за час. Попробуйте позже.')
+    else:
+        ok, text = apply_to_team(project, request.user, message)
+        (messages.success if ok else messages.error)(request, text)
+    return redirect(project.get_absolute_url() + '#team')
+
+
+@login_required
+@require_POST
+def team_invitation_respond(request, pk):
+    """Приглашённый пользователь принимает приглашение или отказывается."""
+    member = get_object_or_404(
+        ProjectMember.objects.select_related('project'),
+        project_id=pk, user=request.user,
+        status=ProjectMember.Status.INVITED, project__status=Project.Status.APPROVED,
+    )
+    action = request.POST.get('action')
+    if action == 'accept':
+        ok, text = accept_member(member, request.user)
+    elif action == 'decline':
+        ok, text = decline_invitation(member)
+    else:
+        return HttpResponseBadRequest('Неизвестное действие')
+    (messages.success if ok else messages.error)(request, text)
+    return redirect(member.project.get_absolute_url() + '#team')
+
+
+@login_required
+@require_POST
+def team_application_respond(request, pk, user_id):
+    """Автор принимает заявку или отклоняет её."""
+    project = get_object_or_404(Project, pk=pk, status=Project.Status.APPROVED)
+    if project.author != request.user:
+        raise PermissionDenied
+    member = get_object_or_404(
+        ProjectMember.objects.select_related('user'),
+        project=project, user_id=user_id, status=ProjectMember.Status.APPLIED,
+    )
+    action = request.POST.get('action')
+    if action == 'accept':
+        ok, text = accept_member(member, request.user)
+    elif action == 'reject':
+        ok, text = reject_application(member)
+    else:
+        return HttpResponseBadRequest('Неизвестное действие')
+    (messages.success if ok else messages.error)(request, text)
+    return redirect('portfolio:team', pk=project.pk)
+
+
+@login_required
+@require_POST
+def team_remove(request, pk, user_id):
+    """Автор убирает участника или отзывает приглашение, пользователь выходит или отзывает заявку."""
+    project = get_object_or_404(Project, pk=pk)
+    member = get_object_or_404(ProjectMember, project=project, user_id=user_id)
+    if request.user != project.author and request.user.id != member.user_id:
+        raise PermissionDenied
+    remove_member(member, request.user)
+    messages.info(request, 'Готово.')
+    if request.user == project.author:
+        return redirect('portfolio:team', pk=project.pk)
+    return redirect(project.get_absolute_url() + '#team')

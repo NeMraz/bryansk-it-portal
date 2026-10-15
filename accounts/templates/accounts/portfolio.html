@@ -12,6 +12,9 @@
       {% if item.description %}<p>{{ item.description|linebreaksbr }}</p>{% endif %}
       {% if item.url %}<p class="meta">Ссылка: {{ item.url_domain }}</p>{% endif %}
       <a href="{% url 'accounts:portfolio_edit' item.pk %}">Изменить</a>
+        {% if project.author_id != owner.id %}
+          <p><span class="badge">Участник команды</span></p>
+        {% endif %}
       <form method="post" action="{% url 'accounts:portfolio_delete' item.pk %}" style="display:inline"
             onsubmit="return confirm('Удалить запись?');">
         {% csrf_token %}

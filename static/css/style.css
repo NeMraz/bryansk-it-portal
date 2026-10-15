@@ -794,3 +794,7 @@ form[method="get"] select {
   background: #dcfce7;
   color: #166534;
 }
+
+/* ============ Команда проекта ============ */
+.team-list { list-style: none; padding-left: 0; }
+.team-list li { padding: 8px 0; border-bottom: 1px solid var(--border); }

@@ -3,6 +3,11 @@ from django.contrib.auth.models import Group
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
+from datetime import timedelta
+
+from django.utils import timezone
+
+from core.editing import EDIT_WINDOW_MINUTES
 
 from core.factories import make_project, make_user
 
@@ -397,3 +402,39 @@ class StageAndFavoriteTests(TestCase):
             response,
             '<meta property="og:title" content="Робот-манипулятор">',
         )
+
+class CommentEditTests(TestCase):
+    def setUp(self):
+        self.author = make_user('author')
+        self.user = make_user('user')
+        self.project = make_project(self.author)
+        self.comment = Comment.objects.create(
+            project=self.project, author=self.user, text='Исходный текст'
+        )
+        self.url = reverse('portfolio:comment_edit', args=[self.comment.pk])
+
+    def test_author_edits_comment_within_window(self):
+        """Автор исправляет комментарий, на странице появляется пометка"""
+        self.client.force_login(self.user)
+        self.client.post(self.url, {'text': 'Исправленный текст'})
+        self.comment.refresh_from_db()
+        self.assertEqual(self.comment.text, 'Исправленный текст')
+        self.assertIsNotNone(self.comment.edited_at)
+        response = self.client.get(self.project.get_absolute_url())
+        self.assertContains(response, 'изменён')
+
+    def test_edit_window_is_limited(self):
+        """Через 15 минут исправить комментарий нельзя"""
+        Comment.objects.filter(pk=self.comment.pk).update(
+            created_at=timezone.now() - timedelta(minutes=EDIT_WINDOW_MINUTES + 1)
+        )
+        self.client.force_login(self.user)
+        self.client.post(self.url, {'text': 'Поздно'})
+        self.comment.refresh_from_db()
+        self.assertEqual(self.comment.text, 'Исходный текст')
+
+    def test_other_users_cannot_edit(self):
+        """Чужой комментарий изменить нельзя: 403"""
+        self.client.force_login(self.author)
+        response = self.client.post(self.url, {'text': 'Подделка'})
+        self.assertEqual(response.status_code, 403)

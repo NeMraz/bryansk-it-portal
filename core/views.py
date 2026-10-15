@@ -149,7 +149,7 @@ def report_queue(request):
     items = []
     for report in reports:
         target = get_target(report)
-        item = {"report": report, "target": target}
+        item = {'report': report, 'target': target, 'deletable': report.kind in DELETABLE_KINDS}
         if target is not None:
             author, preview, url = describe(report.kind, target)
             item.update(author=author, preview=preview, url=url)
@@ -165,10 +165,7 @@ def report_handle(request, pk):
     action = request.POST.get("action")
     now = timezone.now()
 
-    if action == "delete" and report.kind in (
-        Report.Kind.COMMENT,
-        Report.Kind.RESPONSE,
-    ):
+    if action == 'delete' and report.kind in DELETABLE_KINDS:
         target = get_target(report)
         if target is not None:
             target.delete()
@@ -218,3 +215,7 @@ def robots_txt(request):
         "\n".join(lines) + "\n",
         content_type="text/plain; charset=utf-8",
     )
+
+
+# Материалы, которые модератор может удалить прямо из очереди жалоб
+DELETABLE_KINDS = ('comment', 'response', 'portfolio_item', 'profile_comment', 'team_application')

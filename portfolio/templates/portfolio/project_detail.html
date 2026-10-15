@@ -49,8 +49,8 @@
 
     {% if project.status == 'approved' %}
       {% if user.is_authenticated %}
-        {% if user == project.author %}
-          <p>За свой проект голосовать нельзя.</p>
+        {% if user == project.author or is_member %}
+          <p>За проект своей команды голосовать нельзя.</p>
         {% else %}
           <form method="post" action="{% url 'portfolio:vote' project.pk %}">
             {% csrf_token %}
@@ -97,7 +97,92 @@
     <p><a href="{% url 'portfolio:moderate' project.pk %}">Модерация</a></p>
   {% endif %}
 
+<section id="team">
+  <h2>Команда проекта</h2>
+  <ul class="team-list">
+    <li>
+      <a href="{% url 'accounts:profile' project.author.id %}">{{ project.author.username }}</a>
+      <span class="badge">Автор</span>
+    </li>
+    {% for member in members %}
+      <li>
+        <a href="{% url 'accounts:profile' member.user.id %}">{{ member.user.username }}</a>
+        <span class="badge">Участник</span>
+      </li>
+    {% endfor %}
+  </ul>
+  <p class="meta">Свободных мест: {{ free_slots }}</p>
+
+  {% if user.is_authenticated and project.status == 'approved' %}
+    {% if user == project.author %}
+      <p>
+        <a class="btn" href="{% url 'portfolio:team' project.pk %}">Управление командой{% if pending_count %} (заявок: {{ pending_count }}){% endif %}</a>
+      </p>
+
+    {% elif my_membership.status == 'accepted' %}
+      <form method="post" action="{% url 'portfolio:team_remove' project.pk user.id %}"
+            onsubmit="return confirm('Выйти из команды проекта?');">
+        {% csrf_token %}
+        <button type="submit" class="btn-outline">Выйти из команды</button>
+      </form>
+
+    {% elif my_membership.status == 'invited' %}
+      <div class="status">
+        <p><b>Автор приглашает вас в команду проекта.</b></p>
+        <form method="post" action="{% url 'portfolio:team_invitation' project.pk %}">
+          {% csrf_token %}
+          <button type="submit" name="action" value="accept">Принять</button>
+          <button type="submit" name="action" value="decline" class="btn-outline">Отказаться</button>
+        </form>
+      </div>
+
+    {% elif my_membership.status == 'applied' %}
+      <p>Ваша заявка отправлена. Ждите решения автора.</p>
+      <form method="post" action="{% url 'portfolio:team_remove' project.pk user.id %}">
+        {% csrf_token %}
+        <button type="submit" class="btn-outline btn-small">Отозвать заявку</button>
+      </form>
+
+    {% elif my_membership.status == 'rejected' %}
+      <p class="meta">Автор проекта отклонил вашу заявку.</p>
+
+    {% elif free_slots %}
+      <h3>Подать заявку в команду</h3>
+      <p class="meta">Автор увидит ваше сообщение, навыки и профиль.
+         Не пишите в сообщении телефон и адрес.</p>
+      <form method="post" action="{% url 'portfolio:team_apply' project.pk %}">
+        {% csrf_token %}
+        <p>
+          <label for="apply-message">Сообщение автору (по желанию)</label>
+          <textarea id="apply-message" name="message" rows="3" maxlength="500"></textarea>
+        </p>
+        <button type="submit">Отправить заявку</button>
+      </form>
+    {% else %}
+      <p class="meta">В команде нет свободных мест.</p>
+    {% endif %}
+
+  {% elif not user.is_authenticated %}
+    <p><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы подать заявку в команду.</p>
+  {% endif %}
+
+  {% if open_posts %}
+    <h3>Ищем в команду</h3>
+    <ul>
+      {% for post in open_posts %}
+        <li><a href="{{ post.get_absolute_url }}">{{ post.title }}</a>: {{ post.looking_for }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if user == project.author and project.status == 'approved' %}
+    <p><a href="{% url 'team_board:create' %}?project={{ project.pk }}">Создать объявление «ищем людей в проект»</a></p>
+  {% endif %}
+</section>
+
+
+
   {% if project.status == 'approved' %}
+  
     <section id="comments">
       <h2>Комментарии ({{ comments|length }})</h2>
 
@@ -106,8 +191,12 @@
           <p>
             <a href="{% url 'accounts:profile' comment.author.id %}">{{ comment.author.username }}</a>
             | {{ comment.created_at|date:"d.m.Y H:i" }}
+              {% if comment.edited_at %}<span class="meta">(изменён)</span>{% endif %}
           </p>
           <p>{{ comment.text|linebreaksbr }}</p>
+          {% if comment.editable %}
+            <a href="{% url 'portfolio:comment_edit' comment.pk %}">Изменить</a>
+          {% endif %}
 
           {% if user.is_authenticated and user != comment.author %}
             <a href="{% url 'core:report' 'comment' comment.pk %}">Пожаловаться</a>

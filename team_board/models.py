@@ -24,6 +24,11 @@ class TeamPost(models.Model):
         related_name="team_posts",
         verbose_name="Автор",
     )
+    project = models.ForeignKey(
+        'portfolio.Project', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='team_posts',
+        verbose_name='Проект',
+    )
     is_open = models.BooleanField("Набор открыт", default=True)
     status = models.CharField(
         "Статус",

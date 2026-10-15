@@ -28,7 +28,9 @@
   </p>
   <p><b>Ищем:</b> {{ post.looking_for }}</p>
   <div>{{ post.description|linebreaks }}</div>
-
+  {% if post.project and post.project.status == 'approved' %}
+    <p><b>Проект:</b> <a href="{{ post.project.get_absolute_url }}">{{ post.project.title }}</a></p>
+  {% endif %}
   {% if user.is_authenticated and not is_owner and post.status == 'approved' %}
     <p><a href="{% url 'core:report' 'team_post' post.pk %}">Пожаловаться на объявление</a></p>
   {% endif %}
@@ -60,6 +62,13 @@
               | {{ response.created_at|date:"d.m.Y H:i" }}
             </p>
             <p>{{ response.message|linebreaksbr }}</p>
+          {% if is_owner and post.project and post.project.status == 'approved' %}
+            <form method="post" action="{% url 'portfolio:team_invite' post.project.pk %}" style="display:inline">
+              {% csrf_token %}
+              <input type="hidden" name="username" value="{{ response.author.username }}">
+              <button type="submit" class="btn-outline btn-small">Пригласить в проект</button>
+            </form>
+          {% endif %}
             {% if is_owner %}
               <a href="{% url 'core:report' 'response' response.pk %}">Пожаловаться</a>
             {% endif %}
