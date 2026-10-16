@@ -8,5 +8,4 @@ class AccountsConfig(AppConfig):
 
     def ready(self):
         from .skills_catalog import load_skills
-        # После каждой команды migrate проверяем, что каталог навыков заполнен
         post_migrate.connect(load_skills, sender=self)

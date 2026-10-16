@@ -13,6 +13,7 @@ ROLES = {
         "events.delete_event",
     ],
     "Поддержка": [RESET_PASSWORDS],
+    'Наставники': [],   # без особых прав: у человека в чате появляется пометка «Наставник»
 }
 
 ROLE_GROUPS = {
@@ -20,3 +21,5 @@ ROLE_GROUPS = {
     "organizer": "Организаторы событий",
     "support": "Поддержка",
 }
+
+MENTOR_GROUP = 'Наставники'

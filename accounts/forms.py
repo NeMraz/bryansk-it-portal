@@ -43,7 +43,7 @@ class SkillForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # В списке показываем «Категория: название»
+        # Должно показывать типо категория и название
         self.fields['skill'].label_from_instance = (
             lambda obj: f'{obj.get_category_display()}: {obj.name}'
         )

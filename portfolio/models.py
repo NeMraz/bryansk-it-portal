@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.urls import reverse
+from django.utils import timezone
 
 from core.validators import validate_image_size
 
@@ -192,6 +193,10 @@ class ProjectMember(models.Model):
         choices=Status.choices, default=Status.INVITED,
     )
     message = models.TextField('Сообщение в заявке', max_length=500, blank=True)
+    role = models.ForeignKey(
+        'TeamRole', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='members', verbose_name='Роль в чате',
+    )
     created_at = models.DateTimeField('Дата', auto_now_add=True)
 
     class Meta:
@@ -204,3 +209,63 @@ class ProjectMember(models.Model):
 
     def __str__(self):
         return f'{self.user.username} -> {self.project.title} ({self.get_status_display()})'
+
+class TeamRole(models.Model):
+    """Роль в команде проекта. Создатель сам задаёт роли и их разрешения."""
+
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE,
+        related_name='roles', verbose_name='Проект',
+    )
+    name = models.CharField('Название', max_length=40)
+    can_write = models.BooleanField('Писать в чат', default=True)
+    can_delete_messages = models.BooleanField('Удалять чужие сообщения', default=False)
+    can_pin = models.BooleanField('Закреплять сообщения', default=False)
+    is_default = models.BooleanField('Выдаётся новым участникам', default=False)
+
+    class Meta:
+        verbose_name = 'Роль в команде'
+        verbose_name_plural = 'Роли в командах'
+        ordering = ['id']
+        constraints = [
+            models.UniqueConstraint(fields=['project', 'name'], name='unique_team_role_name'),
+        ]
+
+    def __str__(self):
+        return f'{self.project.title}: {self.name}'
+
+
+class ChatMessage(models.Model):
+    """Сообщение в чате команды проекта."""
+
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE,
+        related_name='chat_messages', verbose_name='Проект',
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='chat_messages', verbose_name='Автор',
+    )
+    text = models.TextField('Текст', max_length=1000)
+    created_at = models.DateTimeField('Дата', auto_now_add=True)
+    is_pinned = models.BooleanField('Закреплено', default=False)
+    deleted_at = models.DateTimeField('Удалено', null=True, blank=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='deleted_chat_messages', verbose_name='Кто удалил',
+    )
+
+    class Meta:
+        verbose_name = 'Сообщение чата'
+        verbose_name_plural = 'Сообщения чата'
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return f'{self.author.username}: {self.text[:30]}'
+
+    def soft_delete(self, user):
+        """«Мягкое» удаление: сообщение скрыто, но хранится как доказательство."""
+        self.deleted_at = timezone.now()
+        self.deleted_by = user
+        self.is_pinned = False
+        self.save(update_fields=['deleted_at', 'deleted_by', 'is_pinned'])

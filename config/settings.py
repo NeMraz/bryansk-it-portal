@@ -118,3 +118,8 @@ LOGGING = {
         "level": "WARNING",
     },
 }
+
+
+# Чат команд. На сервере по умолчанию выключен: включайте переменной
+# окружения DJANGO_CHAT_ENABLED=1, когда организация-владелец это одобрит
+CHAT_ENABLED = os.environ.get('DJANGO_CHAT_ENABLED', '1' if DEBUG else '0') == '1'

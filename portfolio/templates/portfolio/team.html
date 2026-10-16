@@ -3,6 +3,10 @@
 {% block content %}
   <h1>Команда проекта «{{ project.title }}»</h1>
   <p class="meta">В команде: {{ accepted|length }} из {{ max_team }} · свободных мест: {{ free_slots }}</p>
+    <p>
+      <a class="btn" href="{% url 'portfolio:chat' project.pk %}">Чат команды</a>
+      <a class="btn btn-outline" href="{% url 'portfolio:roles' project.pk %}">Роли и разрешения</a>
+    </p>
 
   <h2>Заявки на вступление ({{ applications|length }})</h2>
   {% for item in applications %}

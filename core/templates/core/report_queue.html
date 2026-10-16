@@ -19,6 +19,16 @@
       {% if item.target %}
         <p>Автор материала: {{ item.author.username }}</p>
         <p>«{{ item.preview }}»</p>
+        {% if item.context %}
+          <details open>
+            <summary>Переписка вокруг сообщения</summary>
+            {% for m in item.context %}
+              <p class="chat-context{% if m.pk == item.report.object_id %} reported{% endif %}">
+                <b>{{ m.author.username }}</b>: {% if m.deleted_at %}<i>(удалено)</i> {% endif %}{{ m.text }}
+              </p>
+            {% endfor %}
+          </details>
+        {% endif %}
         <p>
           <a href="{{ item.url }}">Открыть материал</a>
           {% if item.report.kind == 'project' %}

@@ -1,6 +1,8 @@
 from django.urls import path
 
 from . import views
+from . import chat_views
+
 
 app_name = "portfolio"
 
@@ -25,4 +27,12 @@ urlpatterns = [
     path('<int:pk>/team/invitation/', views.team_invitation_respond, name='team_invitation'),
     path('<int:pk>/team/<int:user_id>/application/', views.team_application_respond, name='team_application'),
     path('<int:pk>/team/<int:user_id>/remove/', views.team_remove, name='team_remove'),
+    path('<int:pk>/chat/', chat_views.chat, name='chat'),
+    path('<int:pk>/chat/post/', chat_views.chat_post, name='chat_post'),
+    path('<int:pk>/chat/<int:message_id>/delete/', chat_views.chat_delete, name='chat_delete'),
+    path('<int:pk>/chat/<int:message_id>/pin/', chat_views.chat_pin, name='chat_pin'),
+    path('<int:pk>/team/roles/', chat_views.roles_manage, name='roles'),
+    path('<int:pk>/team/roles/<int:role_id>/edit/', chat_views.role_edit, name='role_edit'),
+    path('<int:pk>/team/roles/<int:role_id>/delete/', chat_views.role_delete, name='role_delete'),
+    path('<int:pk>/team/<int:user_id>/role/', chat_views.team_set_role, name='team_set_role'),
 ]

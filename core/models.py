@@ -12,6 +12,7 @@ class Report(models.Model):
         RESPONSE = "response", "Отклик"
         PORTFOLIO_ITEM = 'portfolio_item', 'Запись портфолио'
         PROFILE_COMMENT = 'profile_comment', 'Комментарий в профиле'
+        CHAT_MESSAGE = 'chat_message', 'Сообщение в чате'
         TEAM_APPLICATION = 'team_application', 'Заявка в команду'
 
     class Reason(models.TextChoices):

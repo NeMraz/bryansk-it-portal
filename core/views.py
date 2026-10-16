@@ -16,7 +16,8 @@ from team_board.models import TeamPost
 
 from .forms import ReportForm
 from .models import Report
-from .reports import describe, find_reportable, get_target
+from .models import AuditLog
+from .reports import chat_context, describe, find_reportable, get_target
 from .throttle import too_many
 
 
@@ -153,6 +154,8 @@ def report_queue(request):
         if target is not None:
             author, preview, url = describe(report.kind, target)
             item.update(author=author, preview=preview, url=url)
+            if report.kind == 'chat_message':
+                item['context'] = chat_context(target)
         items.append(item)
     return render(request, "core/report_queue.html", {"items": items})
 
@@ -167,8 +170,13 @@ def report_handle(request, pk):
 
     if action == 'delete' and report.kind in DELETABLE_KINDS:
         target = get_target(report)
-        if target is not None:
-            target.delete()
+        if report.kind == 'chat_message':
+                target.soft_delete(request.user)
+                AuditLog.objects.create(
+                    actor=request.user, action='chat_message_removed', target=target.author.username
+                )
+        else:
+                target.delete()
         Report.objects.filter(
             kind=report.kind,
             object_id=report.object_id,
@@ -218,4 +226,4 @@ def robots_txt(request):
 
 
 # Материалы, которые модератор может удалить прямо из очереди жалоб
-DELETABLE_KINDS = ('comment', 'response', 'portfolio_item', 'profile_comment', 'team_application')
+DELETABLE_KINDS = ('comment', 'response', 'portfolio_item', 'profile_comment', 'team_application', 'chat_message')

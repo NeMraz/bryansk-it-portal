@@ -2,6 +2,7 @@ from django.contrib import admin
 
 from .models import Comment, Favorite, Project, Tag, Vote
 from .models import ProjectMember
+from .models import ChatMessage, TeamRole
 
 @admin.register(Tag)
 class TagAdmin(admin.ModelAdmin):
@@ -35,3 +36,14 @@ class FavoriteAdmin(admin.ModelAdmin):
 class ProjectMemberAdmin(admin.ModelAdmin):
     list_display = ('user', 'project', 'status', 'created_at')
     list_filter = ('status',)
+
+
+@admin.register(TeamRole)
+class TeamRoleAdmin(admin.ModelAdmin):
+    list_display = ('name', 'project', 'can_write', 'can_delete_messages', 'can_pin', 'is_default')
+
+
+@admin.register(ChatMessage)
+class ChatMessageAdmin(admin.ModelAdmin):
+    list_display = ('project', 'author', 'created_at', 'deleted_at')
+    list_filter = ('project',)

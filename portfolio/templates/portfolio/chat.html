@@ -1,0 +1,83 @@
+{% extends 'base.html' %}
+{% block title %}Чат: {{ project.title }}{% endblock %}
+{% block content %}
+  <h1>Чат команды «{{ project.title }}»</h1>
+  <p>
+    <a href="{{ project.get_absolute_url }}#team">← К проекту</a>
+    {% if access.is_owner %}
+      · <a href="{% url 'portfolio:roles' project.pk %}">Роли и разрешения</a>
+      · <a href="{% url 'portfolio:team' project.pk %}">Управление командой</a>
+    {% endif %}
+  </p>
+
+  <div class="status">
+    <p>Чат видят только участники команды. Не публикуйте телефон, адрес и другие личные данные.
+       Если вам написали что-то неприятное, нажмите «Пожаловаться» под сообщением.</p>
+  </div>
+
+  {% if pinned %}
+    <h2>Закреплено</h2>
+    {% for message in pinned %}
+      <div class="chat-message pinned">
+        <p class="meta"><b>{{ message.author.username }}</b> · {{ message.created_at|date:"d.m.Y H:i" }}</p>
+        <p>{{ message.text|linebreaksbr }}</p>
+      </div>
+    {% endfor %}
+  {% endif %}
+
+  <h2>Сообщения</h2>
+  {% if has_older %}
+    <p><a href="?before={{ oldest_id }}">Показать более ранние сообщения</a></p>
+  {% endif %}
+
+  {% for message in chat_messages %}
+    <div class="chat-message{% if message.deleted_at %} deleted{% endif %}{% if message.is_pinned %} pinned{% endif %}" id="m{{ message.pk }}">
+      <p class="meta">
+        <a href="{% url 'accounts:profile' message.author.id %}">{{ message.author.username }}</a>
+        {% if message.is_mentor %}<span class="badge">Наставник</span>{% endif %}
+        · {{ message.created_at|date:"d.m.Y H:i" }}
+      </p>
+      {% if message.deleted_at %}
+        <p class="meta"><i>Сообщение удалено.</i></p>
+      {% else %}
+        <p>{{ message.text|linebreaksbr }}</p>
+        {% if message.can_delete_it %}
+          <form method="post" action="{% url 'portfolio:chat_delete' project.pk message.pk %}" style="display:inline"
+                onsubmit="return confirm('Удалить сообщение?');">
+            {% csrf_token %}
+            <button type="submit" class="btn-outline btn-small">Удалить</button>
+          </form>
+        {% endif %}
+        {% if access.can_pin %}
+          <form method="post" action="{% url 'portfolio:chat_pin' project.pk message.pk %}" style="display:inline">
+            {% csrf_token %}
+            <button type="submit" class="btn-outline btn-small">{% if message.is_pinned %}Открепить{% else %}Закрепить{% endif %}</button>
+          </form>
+        {% endif %}
+        {% if user != message.author %}
+          <a href="{% url 'core:report' 'chat_message' message.pk %}">Пожаловаться</a>
+        {% endif %}
+      {% endif %}
+    </div>
+  {% empty %}
+    <p class="meta">Сообщений пока нет. Напишите первым!</p>
+  {% endfor %}
+  <div id="bottom"></div>
+
+  {% if access.can_write %}
+    <form method="post" action="{% url 'portfolio:chat_post' project.pk %}">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">Отправить</button>
+    </form>
+  {% else %}
+    <p class="meta">С вашей ролью в этом чате можно только читать.</p>
+  {% endif %}
+
+  <script>
+    setInterval(function () {
+      var field = document.getElementById('chat-text');
+      if (!location.search && (!field || !field.value)) { location.reload(); }
+    }, 30000);
+  </script>
+{% endblock %}

@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}Роли команды{% endblock %}
+{% block content %}
+  <h1>Роли и разрешения: «{{ project.title }}»</h1>
+  <p>Вы создатель проекта и всегда можете всё. Остальным участникам вы выдаёте роли.
+     Роль определяет, что человек может делать в чате.</p>
+  <p><a href="{% url 'portfolio:chat' project.pk %}">Чат команды</a> ·
+     <a href="{% url 'portfolio:team' project.pk %}">Управление командой</a> ·
+     <a href="{{ project.get_absolute_url }}">К проекту</a></p>
+
+  <h2>Роли</h2>
+  {% for role in roles %}
+    <div class="card">
+      <h3>{{ role.name }}{% if role.is_default %} <span class="badge">выдаётся новым участникам</span>{% endif %}</h3>
+      <ul>
+        <li>Читать чат: да (все участники)</li>
+        <li>Писать сообщения: {{ role.can_write|yesno:"да,нет" }}</li>
+        <li>Удалять чужие сообщения: {{ role.can_delete_messages|yesno:"да,нет" }}</li>
+        <li>Закреплять сообщения: {{ role.can_pin|yesno:"да,нет" }}</li>
+      </ul>
+      <a href="{% url 'portfolio:role_edit' project.pk role.pk %}">Изменить</a>
+      {% if not role.is_default %}
+        <form method="post" action="{% url 'portfolio:role_delete' project.pk role.pk %}" style="display:inline"
+              onsubmit="return confirm('Удалить роль?');">
+          {% csrf_token %}
+          <button type="submit" class="btn-outline btn-small">Удалить</button>
+        </form>
+      {% endif %}
+    </div>
+  {% endfor %}
+  <p class="meta">Ролей: {{ roles|length }} из {{ max_roles }}.</p>
+
+  <h2>Участники и их роли</h2>
+  <ul class="team-list">
+    {% for item in members %}
+      <li>
+        <a href="{% url 'accounts:profile' item.user.id %}">{{ item.user.username }}</a>
+        <span class="badge">{{ item.effective_role.name|default:"Участник" }}</span>
+        <form method="post" action="{% url 'portfolio:team_set_role' project.pk item.user.id %}" style="display:inline">
+          {% csrf_token %}
+          <select name="role">
+            {% for role in roles %}
+              <option value="{{ role.pk }}" {% if role.pk == item.effective_role.pk %}selected{% endif %}>{{ role.name }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn-outline btn-small">Назначить</button>
+        </form>
+      </li>
+    {% empty %}
+      <li class="meta">В команде пока нет участников, кроме вас.</li>
+    {% endfor %}
+  </ul>
+
+  <h2>Новая роль</h2>
+  <p class="meta">Например: «Редактор» (пишет и закрепляет), «Гость» (только читает).</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Создать роль</button>
+  </form>
+{% endblock %}

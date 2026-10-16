@@ -166,6 +166,9 @@
     <p><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы подать заявку в команду.</p>
   {% endif %}
 
+  {% if user == project.author or is_member %}
+    <p><a class="btn" href="{% url 'portfolio:chat' project.pk %}">Чат команды</a></p>
+  {% endif %}
   {% if open_posts %}
     <h3>Ищем в команду</h3>
     <ul>

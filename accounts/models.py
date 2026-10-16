@@ -152,7 +152,7 @@ class ProfileComment(models.Model):
     class Meta:
         verbose_name = 'Комментарий в профиле'
         verbose_name_plural = 'Комментарии в профилях'
-        ordering = ['-created_at']   # новые сверху
+        ordering = ['-created_at']   # сверху выносит
 
     def __str__(self):
         return f'{self.author.username} -> {self.owner.username}: {self.text[:30]}'

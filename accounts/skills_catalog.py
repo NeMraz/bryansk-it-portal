@@ -1,7 +1,7 @@
 """Каталог навыков, которые можно выбрать в профиле."""
 
 SKILLS = [
-    # (категория, название)
+    # категория, название + мб добавить уровень незабыть
     ('language', 'Python'), ('language', 'JavaScript'), ('language', 'HTML и CSS'),
     ('language', 'Java'), ('language', 'C++'), ('language', 'C#'),
     ('language', 'Scratch'), ('language', 'Kotlin'), ('language', 'Pascal'),
