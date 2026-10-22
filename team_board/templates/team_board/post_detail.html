@@ -2,7 +2,6 @@
 
 {% block title %}{{ post.title }} · IT-Брянск{% endblock %}
 
-{% block title %}{{ post.title }}{% endblock %}
 {% block meta %}
   <meta name="description" content="Ищем: {{ post.looking_for }}. {{ post.description|truncatechars:120 }}">
   <meta property="og:title" content="{{ post.title }}">
@@ -30,17 +29,11 @@
   </p>
   <p><b>Ищем:</b> {{ post.looking_for }}</p>
   <div>{{ post.description|linebreaks }}</div>
-<<<<<<< HEAD
   {% if post.project and post.project.status == 'approved' %}
     <p><b>Проект:</b> <a href="{{ post.project.get_absolute_url }}">{{ post.project.title }}</a></p>
   {% endif %}
   {% if user.is_authenticated and not is_owner and post.status == 'approved' %}
-    <p><a href="{% url 'core:report' 'team_post' post.pk %}">Пожаловаться на объявление</a></p>
-=======
-
-  {% if user.is_authenticated and not is_owner and post.status == "approved" %}
-    <p><a href="{% url "core:report" "team_post" post.pk %}" class="btn-ghost btn-sm">Пожаловаться на объявление</a></p>
->>>>>>> 79ff2e0eed52855cdf703703aa8dfc29af14c81e
+    <p><a href="{% url 'core:report' 'team_post' post.pk %}" class="btn-ghost btn-sm">Пожаловаться на объявление</a></p>
   {% endif %}
 
   {% if is_owner %}
@@ -55,13 +48,8 @@
       </button>
     </form>
   {% endif %}
-<<<<<<< HEAD
   {% if perms.core.moderate_content %}
-    <p><a href="{% url 'team_board:moderate' post.pk %}">Модерация</a></p>
-=======
-  {% if user.is_staff %}
-    <p><a href="{% url "team_board:moderate" post.pk %}" class="btn-ghost btn-sm">Модерация</a></p>
->>>>>>> 79ff2e0eed52855cdf703703aa8dfc29af14c81e
+    <p><a href="{% url 'team_board:moderate' post.pk %}" class="btn-ghost btn-sm">Модерация</a></p>
   {% endif %}
 
   {% if post.status == "approved" %}

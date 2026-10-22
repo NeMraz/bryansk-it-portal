@@ -1,5 +1,7 @@
 from django import forms
 
+from portfolio.models import Project
+
 from .models import Response, TeamPost
 
 

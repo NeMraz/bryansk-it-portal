@@ -101,6 +101,7 @@ class Comment(models.Model):
     )
     text = models.TextField("Текст", max_length=1000)
     created_at = models.DateTimeField("Дата", auto_now_add=True)
+    edited_at = models.DateTimeField("Дата правки", blank=True, null=True)
 
     class Meta:
         verbose_name = "Комментарий"

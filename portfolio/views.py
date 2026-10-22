@@ -91,6 +91,7 @@ def project_list(request):
     filter_params = {"q": q, "tag": selected_tag or ""}
     if stage:
         filter_params["stage"] = stage
+    filter_params["sort"] = sort
     return render(
         request,
         "portfolio/project_list.html",
@@ -102,13 +103,7 @@ def project_list(request):
             "stage": stage,
             "stages": Project.Stage.choices,
             "tags": tags,
-<<<<<<< HEAD
             "filter_query": urlencode(filter_params),
-=======
-            "filter_query": urlencode(
-                {"q": q, "tag": selected_tag or "", "sort": sort}
-            ),
->>>>>>> 79ff2e0eed52855cdf703703aa8dfc29af14c81e
         },
     )
 

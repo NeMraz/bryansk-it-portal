@@ -46,11 +46,7 @@
       <form method="post" action="{% url "core:report_handle" item.report.pk %}">
         {% csrf_token %}
         {% if item.target %}
-<<<<<<< HEAD
           {% if item.deletable %}
-=======
-          {% if item.report.kind == "comment" or item.report.kind == "response" %}
->>>>>>> 79ff2e0eed52855cdf703703aa8dfc29af14c81e
             <button type="submit" name="action" value="delete"
                     class="btn btn-outline"
                     onclick="return confirm('Удалить материал?');">Удалить материал</button>

@@ -2,8 +2,6 @@
 
 {% block title %}Вход · IT-Брянск{% endblock %}
 
-{% block title %}Вход{% endblock %}
-
 {% block content %}
 <section class="form-block card">
     <h1>Вход</h1>
@@ -24,15 +22,11 @@
         {% endif %}
         <button type="submit" class="btn">Войти</button>
     </form>
-<<<<<<< HEAD
     <p>Нет аккаунта? <a href="{% url 'accounts:register' %}">Зарегистрироваться</a></p>
     <p class="meta">
         Забыли пароль? Обратитесь к администратору через руководителя центра
         или модератора. Он выдаст временный пароль, который нужно будет сменить
         при входе.
     </p>
-=======
-    <p class="meta">Нет аккаунта? <a href="{% url "accounts:register" %}">Зарегистрироваться</a></p>
->>>>>>> 79ff2e0eed52855cdf703703aa8dfc29af14c81e
 </section>
 {% endblock %}

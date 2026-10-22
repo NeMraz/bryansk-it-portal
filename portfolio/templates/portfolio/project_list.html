@@ -2,8 +2,6 @@
 
 {% block title %}Проекты · IT-Брянск{% endblock %}
 
-{% block title %}Проекты школьников{% endblock %}
-
 {% block content %}
   <h1>Проекты школьников</h1>
 
@@ -27,15 +25,9 @@
       {% endfor %}
     </select>
     <input type="hidden" name="sort" value="{{ sort }}">
-<<<<<<< HEAD
-    <button type="submit">Найти</button>
-    {% if q or selected_tag or stage %}
-      <a href="?sort={{ sort }}">Сбросить</a>
-=======
     <button type="submit" class="btn">Найти</button>
-    {% if q or selected_tag %}
+    {% if q or selected_tag or stage %}
       <a href="?sort={{ sort }}" class="btn-ghost">Сбросить</a>
->>>>>>> 79ff2e0eed52855cdf703703aa8dfc29af14c81e
     {% endif %}
   </form>
 
@@ -73,31 +65,16 @@
         <p class="meta">Голосов: {{ project.votes_count }} | Комментариев: {{ project.comments_count }}</p>
         <p>
           {% for tag in project.tags.all %}
-<<<<<<< HEAD
             <a class="tag" href="?q={{ q|urlencode }}&amp;tag={{ tag.id }}{% if stage %}&amp;stage={{ stage }}{% endif %}&amp;sort={{ sort }}">#{{ tag.name }}</a>
-=======
-            <a class="tag" href="{% url "portfolio:list" %}?q={{ q|urlencode }}&amp;tag={{ tag.id }}&amp;sort={{ sort }}">#{{ tag.name }}</a>
->>>>>>> 79ff2e0eed52855cdf703703aa8dfc29af14c81e
           {% endfor %}
         </p>
       </div>
     {% empty %}
-<<<<<<< HEAD
       {% if q or selected_tag or stage %}
         <p>Ничего не найдено. Попробуйте другой запрос или <a href="?sort={{ sort }}">сбросьте фильтры</a>.</p>
       {% else %}
         <p>Пока нет ни одного проекта. Будьте первым!</p>
       {% endif %}
-=======
-      <p class="empty">
-        {% if q or selected_tag %}
-          Ничего не найдено. Попробуйте другой запрос или
-          <a href="?sort={{ sort }}">сбросьте фильтры</a>.
-        {% else %}
-          Пока нет ни одного проекта. Будьте первым!
-        {% endif %}
-      </p>
->>>>>>> 79ff2e0eed52855cdf703703aa8dfc29af14c81e
     {% endfor %}
   </div>
 
