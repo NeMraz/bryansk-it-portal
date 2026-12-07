@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load markdown_extras %}
 
 {% block title %}{{ project.title }} · IT-Брянск{% endblock %}
 {% block meta %}
@@ -16,6 +17,20 @@
   <section class="page-header">
     <h1>{{ project.title }}</h1>
     <p><span class="badge stage-{{ project.stage }}">{{ project.get_stage_display }}</span></p>
+    {% if user == project.author %}
+      <form method="post" action="{% url 'portfolio:change_stage' project.pk %}" class="btn-group" style="margin-top:10px;">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <span class="meta" style="align-self:center;">Этап:</span>
+        {% for value, label in stage_choices %}
+          <button type="submit" name="stage" value="{{ value }}"
+                  class="{% if project.stage == value %}btn btn-sm{% else %}btn-outline btn-sm{% endif %}"
+                  {% if project.stage == value %}disabled{% endif %}>
+            {{ label }}
+          </button>
+        {% endfor %}
+      </form>
+    {% endif %}
   </section>
 
   {% if project.status != 'approved' %}
@@ -27,6 +42,18 @@
     </div>
   {% endif %}
 
+  {% if project.status == 'approved' %}
+    {% if user == project.author or user == project.mentor or is_member %}
+      <p class="btn-group" style="margin-bottom:16px;">
+        <a class="btn btn-sm" href="{% url 'portfolio:chat' project.pk %}">💬 Чат команды</a>
+        <a class="btn-outline btn-sm" href="{% url 'portfolio:board' project.pk %}">📋 Канбан задач</a>
+        {% if user == project.author %}
+          <a class="btn-outline btn-sm" href="{% url 'portfolio:team' project.pk %}">Управление командой{% if pending_count %} ({{ pending_count }}){% endif %}</a>
+        {% endif %}
+      </p>
+    {% endif %}
+  {% endif %}
+
   <p class="meta">
     Автор:
     <a href="{% url 'accounts:profile' project.author.id %}">{{ project.author.username }}</a>
@@ -34,10 +61,12 @@
   </p>
 
   {% if project.image %}
-    <img src="{{ project.image.url }}" alt="{{ project.title }}" style="max-width:480px; margin:12px 0;">
+    <img src="{{ project.image.url }}" alt="{{ project.title }}" decoding="async" style="max-width:480px; margin:12px 0;">
   {% endif %}
 
-  <p>{{ project.description|linebreaks }}</p>
+  <div class="card" style="margin:16px 0;">
+    {{ project.description|markdown_safe }}
+  </div>
 
   {% if project.github_url %}
     <p><a href="{{ project.github_url }}" target="_blank" rel="noopener">GitHub</a></p>
@@ -51,7 +80,7 @@
 
     {% if project.status == 'approved' %}
       {% if user.is_authenticated %}
-        {% if user == project.author or is_member %}
+        {% if user == project.author or user == project.mentor or is_member %}
           <p class="meta">За проект своей команды голосовать нельзя.</p>
         {% else %}
           <form method="post" action="{% url 'portfolio:vote' project.pk %}" style="display:inline;">
@@ -99,6 +128,143 @@
     <p><a href="{% url 'portfolio:moderate' project.pk %}" class="btn-ghost btn-sm">Модерация</a></p>
   {% endif %}
 
+  <section id="devlog" class="landing-section">
+    <div class="section-head">
+      <div>
+        <span class="section-head-kicker">ПРОГРЕСС // ЧЕКПОИНТЫ</span>
+        <h2>Дневник разработки ({{ updates|length }})</h2>
+      </div>
+    </div>
+
+    {% if can_post_devlog %}
+      <details class="devlog-add-box" open>
+        <summary class="btn btn-sm">+ Добавить чекпоинт</summary>
+        <form method="post" action="{% url 'portfolio:devlog_create' project.pk %}" enctype="multipart/form-data" class="devlog-form">
+          {% csrf_token %}
+          <div class="form-group">
+            {{ devlog_form.title.label_tag }}
+            {{ devlog_form.title }}
+          </div>
+          <div class="form-group md-editor">
+            <div class="md-editor-bar">
+              {{ devlog_form.body.label_tag }}
+              <div class="md-tabs" role="tablist">
+                <button type="button" class="md-tab is-active" data-md-mode="edit">Редактор</button>
+                <button type="button" class="md-tab" data-md-mode="preview">Предпросмотр</button>
+              </div>
+            </div>
+            <div data-md-pane="edit">
+              {{ devlog_form.body }}
+              <p class="form-help">Поддерживается Markdown: <code>**жирный**</code>, <code>*курсив*</code>, <code>- список</code>, <code>[ссылка](https://...)</code>, <code>```python</code>.</p>
+            </div>
+            <div data-md-pane="preview" class="md-preview-box" hidden></div>
+          </div>
+          <div class="form-group">
+            {{ devlog_form.link.label_tag }}
+            {{ devlog_form.link }}
+          </div>
+          <div class="form-group">
+            {{ devlog_form.image.label_tag }}
+            {{ devlog_form.image }}
+          </div>
+          <button type="submit" class="btn btn-sm">Опубликовать чекпоинт</button>
+        </form>
+      </details>
+    {% endif %}
+
+    <div class="devlog-timeline">
+      {% for upd in updates %}
+        <article class="devlog-item">
+          <div class="devlog-marker" aria-hidden="true"></div>
+          <div class="devlog-card">
+            <div class="devlog-head">
+              <span class="badge">{{ upd.created_at|date:"d.m.Y H:i" }}</span>
+              <a href="{% url 'accounts:profile' upd.author.id %}" class="meta">{{ upd.author.username }}</a>
+            </div>
+            <h3>{{ upd.title }}</h3>
+            {{ upd.body|markdown_safe }}
+            {% if upd.image %}
+              <img src="{{ upd.image.url }}" alt="{{ upd.title }}" class="devlog-img" loading="lazy" decoding="async">
+            {% endif %}
+            <div class="devlog-foot">
+              {% if upd.link %}
+                <a href="{{ upd.link }}" target="_blank" rel="nofollow noopener noreferrer" class="btn-outline btn-sm">Релиз / код ↗</a>
+              {% endif %}
+              {% if user == upd.author or user == project.author or perms.core.moderate_content %}
+                <form method="post" action="{% url 'portfolio:devlog_delete' upd.pk %}" class="inline-form"
+                      onsubmit="return confirm('Удалить запись дневника?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn-ghost btn-sm">Удалить</button>
+                </form>
+              {% endif %}
+            </div>
+          </div>
+        </article>
+      {% empty %}
+        <p class="meta">Записей в дневнике пока нет.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+<section id="mentor-reviews" class="landing-section">
+  <div class="section-head">
+    <div>
+      <span class="section-head-kicker">ОБРАТНАЯ СВЯЗЬ // ЭКСПЕРТИЗА</span>
+      <h2>Рецензии наставников ({{ mentor_reviews|length }})</h2>
+    </div>
+  </div>
+
+  {% for review in mentor_reviews %}
+    <div class="card" style="margin-bottom:14px;">
+      <div class="devlog-head">
+        <span class="badge badge-pending">Наставник</span>
+        <a href="{% url 'accounts:profile' review.author.id %}"><b>{{ review.author.username }}</b></a>
+        <span class="meta">· {{ review.updated_at|date:"d.m.Y H:i" }}</span>
+      </div>
+      <h3>{{ review.summary }}</h3>
+      <p><b>Что получилось хорошо:</b></p>
+      {{ review.strengths|markdown_safe }}
+      <p style="margin-top:10px;"><b>Рекомендации к развитию:</b></p>
+      {{ review.recommendations|markdown_safe }}
+      {% if user == review.author or perms.core.moderate_content %}
+        <div class="devlog-foot">
+          <form method="post" action="{% url 'portfolio:mentor_review_delete' review.pk %}" class="inline-form"
+                onsubmit="return confirm('Удалить рецензию?');">
+            {% csrf_token %}
+            <button type="submit" class="btn-ghost btn-sm">Удалить рецензию</button>
+          </form>
+        </div>
+      {% endif %}
+    </div>
+  {% empty %}
+    <p class="meta">Рецензий от наставников пока нет.</p>
+  {% endfor %}
+
+  {% if can_mentor_review %}
+    <details class="devlog-add-box"{% if my_mentor_review %}{% else %} open{% endif %}>
+      <summary class="btn btn-sm">
+        {% if my_mentor_review %}Обновить мою рецензию{% else %}+ Оставить рецензию наставника{% endif %}
+      </summary>
+      <form method="post" action="{% url 'portfolio:mentor_review_save' project.pk %}" class="devlog-form">
+        {% csrf_token %}
+        <div class="form-group">
+          {{ mentor_review_form.summary.label_tag }}
+          {{ mentor_review_form.summary }}
+        </div>
+        <div class="form-group">
+          {{ mentor_review_form.strengths.label_tag }}
+          {{ mentor_review_form.strengths }}
+        </div>
+        <div class="form-group">
+          {{ mentor_review_form.recommendations.label_tag }}
+          {{ mentor_review_form.recommendations }}
+        </div>
+        <button type="submit" class="btn btn-sm">Сохранить рецензию</button>
+      </form>
+    </details>
+  {% endif %}
+</section>
+
 <section id="team">
   <h2>Команда проекта</h2>
   <ul class="team-list">
@@ -106,6 +272,12 @@
       <a href="{% url 'accounts:profile' project.author.id %}">{{ project.author.username }}</a>
       <span class="badge">Автор</span>
     </li>
+    {% if project.mentor %}
+      <li>
+        <a href="{% url 'accounts:profile' project.mentor.id %}">{{ project.mentor.username }}</a>
+        <span class="badge badge-pending">Наставник</span>
+      </li>
+    {% endif %}
     {% for member in members %}
       <li>
         <a href="{% url 'accounts:profile' member.user.id %}">{{ member.user.username }}</a>
@@ -168,7 +340,7 @@
     <p><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы подать заявку в команду.</p>
   {% endif %}
 
-  {% if user == project.author or is_member %}
+  {% if user == project.author or user == project.mentor or is_member %}
     <p><a class="btn" href="{% url 'portfolio:chat' project.pk %}">Чат команды</a></p>
   {% endif %}
   {% if open_posts %}

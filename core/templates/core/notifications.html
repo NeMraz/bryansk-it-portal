@@ -1,24 +1,38 @@
 {% extends 'base.html' %}
 
-{% block title %}Уведомления{% endblock %}
+{% block title %}Уведомления · IT-Брянск{% endblock %}
 
 {% block content %}
-  <h1>Уведомления</h1>
+  <div class="section-head">
+    <div>
+      <span class="section-head-kicker">СОБЫТИЯ АККАУНТА // ЛЕНТА</span>
+      <h1>Уведомления</h1>
+    </div>
+    {% if items %}
+      <form method="post" action="{% url 'notifications_clear' %}" class="inline-form">
+        {% csrf_token %}
+        <button type="submit" class="btn-outline btn-sm">Очистить все</button>
+      </form>
+    {% endif %}
+  </div>
+
+  {% if unread_on_visit %}
+    <p class="meta">Новых при открытии: <b>{{ unread_on_visit }}</b></p>
+  {% endif %}
 
   {% for item in items %}
-    <div class="notification {% if not item.is_read %}unread{% endif %}">
-      <p><a href="{{ item.url }}">{{ item.text }}</a></p>
+    <div class="notification {% if item.just_read %}unread{% endif %}">
+      <p>
+        {% if item.just_read %}<span class="badge badge-approved">Новое</span> {% endif %}
+        <a href="{{ item.url }}">{{ item.text }}</a>
+      </p>
       <p class="meta">{{ item.created_at|date:"d.m.Y H:i" }}</p>
     </div>
   {% empty %}
-    <p>Уведомлений пока нет. Здесь появятся решения модератора, комментарии
-       к вашим проектам и отклики на ваши объявления.</p>
+    <div class="empty">
+      <p>Уведомлений пока нет. Здесь появятся решения модератора, комментарии к вашим проектам и отклики на объявления.</p>
+    </div>
   {% endfor %}
 
-  {% if items %}
-    <form method="post" action="{% url 'notifications_clear' %}">
-      {% csrf_token %}
-      <button type="submit">Очистить все</button>
-    </form>
-  {% endif %}
+  {% include "includes/pagination.html" with filter_query="" %}
 {% endblock %}

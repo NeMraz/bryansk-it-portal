@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}Атлас школ и площадок · IT-Брянск{% endblock %}
+
+{% block content %}
+  <div class="atlas-head">
+    <div>
+      <span class="mono-kicker">REGIONAL ATLAS // БРЯНСКАЯ ОБЛАСТЬ</span>
+      <h1>Атлас школ и IT-площадок</h1>
+      <p class="meta">Рейтинг активности школ, лицеев, Кванториума и кружков по проектам, участникам, девлогам и голосам.</p>
+    </div>
+  </div>
+
+  <div class="stat-tiles">
+    <div class="stat-tile"><b>{{ summary.centers }}</b><span>Площадок в рейтинге</span></div>
+    <div class="stat-tile"><b>{{ summary.participants }}</b><span>Участников с площадкой</span></div>
+    <div class="stat-tile"><b>{{ summary.projects }}</b><span>Опубликованных проектов</span></div>
+    <div class="stat-tile"><b>{{ summary.cities }}</b><span>Городов области</span></div>
+  </div>
+
+  <form method="get">
+    <input type="text" name="q" value="{{ q }}" placeholder="Школа, Кванториум, навык или город…" maxlength="80">
+    <select name="city">
+      <option value="">Все города</option>
+      {% for city in cities %}
+        <option value="{{ city }}" {% if city == city_filter %}selected{% endif %}>{{ city }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-sm">Показать</button>
+    {% if q or city_filter %}
+      <a href="{% url 'schools' %}" class="btn-ghost btn-sm">Сбросить</a>
+    {% endif %}
+  </form>
+
+  {% if top_chart %}
+    <section class="atlas-chart-card" aria-label="Рейтинг активности топ-площадок">
+      <div class="atlas-chart-head">
+        <div>
+          <span class="prof-kicker">ACTIVITY INDEX // ЛИДЕРЫ РЕГИОНА</span>
+          <h2 style="margin:4px 0 0; color:#ffffff;">Топ площадок по индексу активности</h2>
+        </div>
+        <span class="meta" style="color:#94a3b8;">Формула: проекты×10 + участники×4 + наставники×5 + девлоги×3 + голоса×2</span>
+      </div>
+
+      <div class="atlas-bars">
+        {% for row in top_chart %}
+          <div class="atlas-bar-row">
+            <div class="atlas-bar-meta">
+              <span class="atlas-rank">#{{ row.rank }}</span>
+              <b>{{ row.name }}</b>
+              <span class="atlas-city-tag">{{ row.city_label }}</span>
+            </div>
+            <div class="atlas-bar-track" aria-hidden="true">
+              <div class="atlas-bar-fill" style="width: {{ row.percent }}%;"></div>
+            </div>
+            <div class="atlas-bar-score">
+              <b>{{ row.score }}</b>
+              <small>про: {{ row.projects_count }} · уч: {{ row.participants }}</small>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+
+  <div class="card-grid">
+    {% for center in centers %}
+      <article class="card atlas-card">
+        <div class="atlas-card-top">
+          <span class="badge {% if center.rank <= 3 %}badge-award{% endif %}">#{{ center.rank }} · Индекс {{ center.score }}</span>
+          <span class="badge">{{ center.city_label }}</span>
+        </div>
+
+        <h2>{{ center.name }}</h2>
+
+        <div class="atlas-metrics">
+          <div><b>{{ center.participants }}</b><span>Участники</span></div>
+          <div><b>{{ center.projects_count }}</b><span>Проекты</span></div>
+          <div><b>{{ center.devlogs }}</b><span>Девлоги</span></div>
+          <div><b>{{ center.votes }}</b><span>Голоса</span></div>
+        </div>
+
+        {% if center.mentors %}
+          <p><span class="badge badge-pending">🎓 Наставников: {{ center.mentors }}</span></p>
+        {% endif %}
+
+        {% if center.top_skills %}
+          <p class="atlas-skills">
+            {% for sk in center.top_skills %}
+              <span class="tag">#{{ sk }}</span>
+            {% endfor %}
+          </p>
+        {% endif %}
+
+        {% if center.top_projects %}
+          <div class="atlas-proj-list">
+            <span class="meta">Проекты площадки:</span>
+            <ul>
+              {% for proj in center.top_projects %}
+                <li><a href="{{ proj.get_absolute_url }}">{{ proj.title }}</a></li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+
+        <p style="margin-top:auto;">
+          <a href="{% url 'search' %}?q={{ center.name|urlencode }}" class="btn-outline btn-sm">Найти на портале ↗</a>
+        </p>
+      </article>
+    {% empty %}
+      <p class="empty">
+        {% if q or city_filter %}
+          Площадки по фильтру не найдены. <a href="{% url 'schools' %}">Показать все</a>.
+        {% else %}
+          Участники пока не указали школы или учебные центры в профилях.
+        {% endif %}
+      </p>
+    {% endfor %}
+  </div>
+{% endblock %}

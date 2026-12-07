@@ -1,49 +1,74 @@
 {% extends "base.html" %}
+{% load static %}
 
-{% block title %}Платформа школьников Брянской области{% endblock %}
+{% block title %}IT-Брянск — Платформа школьников Брянской области{% endblock %}
 
-{% block content %}
-  <section class="hero">
-    <div style="position:relative; z-index:2;">
-      <h1>Платформа школьников Брянской области</h1>
-      <p>
-        Публикуйте свои IT-проекты, находите единомышленников для команд и
-        узнавайте о мастер-классах и соревнованиях региона.
-      </p>
-      <div class="actions">
-        <a class="btn" href="{% url "portfolio:list" %}">Смотреть проекты</a>
-        {% if user.is_authenticated %}
-          <a class="btn-outline" href="{% url "portfolio:create" %}">Добавить проект</a>
-        {% else %}
-          <a class="btn-outline" href="{% url "accounts:register" %}">Зарегистрироваться</a>
-        {% endif %}
+{% block hero %}
+  <section class="cosmic-hero" aria-label="Главный экран">
+    <canvas id="nebula-canvas" aria-hidden="true"></canvas>
+    <div class="container cosmic-hero-inner">
+      <div>
+        <span class="cosmic-eyebrow">БРЯНСКАЯ ОБЛАСТЬ // IT-ПЛАТФОРМА</span>
+        <h1>
+          Создавай проекты.<br>
+          Собирай <span class="accent-mint">команду</span>.
+        </h1>
+        <p class="cosmic-lead">
+          Портфолио IT-проектов школьников Брянской области, поиск единомышленников
+          для хакатонов и конкурсов, дерево навыков и региональная афиша событий.
+        </p>
+        <div class="cosmic-actions">
+          <a class="btn" href="{% url 'portfolio:list' %}">Смотреть проекты</a>
+          <a class="cosmic-btn-dark" href="{% url 'schools' %}">Атлас школ</a>
+          {% if user.is_authenticated %}
+            <a class="cosmic-btn-dark" href="{% url 'portfolio:create' %}">+ Добавить проект</a>
+          {% else %}
+            <a class="cosmic-btn-dark" href="{% url 'accounts:register' %}">Зарегистрироваться</a>
+          {% endif %}
+          <button type="button" id="nebula-toggle" class="nebula-pause-btn">⏸ Пауза фона</button>
+        </div>
+      </div>
+
+      <div class="hero-telemetry">
+        <div class="telemetry-card">
+          <b>{{ stats.projects }}</b>
+          <span>опубликованных проектов</span>
+        </div>
+        <div class="telemetry-card">
+          <b>{{ stats.users }}</b>
+          <span>участников портала</span>
+        </div>
+        <div class="telemetry-card">
+          <b>{{ stats.open_posts }}</b>
+          <span>открытых наборов</span>
+        </div>
+        <div class="telemetry-card">
+          <b>{{ stats.skills }}</b>
+          <span>навыков в каталоге</span>
+        </div>
+        <div class="telemetry-card wide">
+          <span>МАРШРУТ // ОТ ИДЕИ ДО ЗАЩИТЫ</span>
+          <b>4 ШАГА</b>
+        </div>
       </div>
     </div>
   </section>
+{% endblock %}
 
-  <div class="stats">
-    <div class="stat">
-      <b>{{ stats.projects }}</b>
-      <span>опубликованных проектов</span>
-    </div>
-    <div class="stat">
-      <b>{{ stats.users }}</b>
-      <span>участников портала</span>
-    </div>
-    <div class="stat">
-      <b>{{ stats.open_posts }}</b>
-      <span>ищут команду</span>
-    </div>
-  </div>
-
+{% block content %}
   {% if perms.core.moderate_content or perms.core.reset_passwords or perms.events.change_event %}
-  <section class="services">
+  <section class="landing-section">
     <div class="section-head">
-      <h2>Сервисы для вас</h2>
+      <div>
+        <span class="section-head-kicker">ДОСТУП ПО РОЛИ // СЛУЖЕБНЫЙ БЛОК</span>
+        <h2>Сервисы для вас</h2>
+      </div>
     </div>
-    <div class="actions">
+    <div class="btn-group">
       {% if perms.core.moderate_content %}
         <a class="btn-outline" href="{% url 'core:reports' %}">Жалобы</a>
+        <a class="btn-outline" href="{% url 'portfolio:moderation' %}">Модерация проектов</a>
+        <a class="btn-outline" href="{% url 'team_board:moderation' %}">Модерация объявлений</a>
       {% endif %}
       {% if perms.core.reset_passwords %}
         <a class="btn-outline" href="{% url 'accounts:password_reset_tool' %}">Сброс паролей</a>
@@ -55,24 +80,187 @@
   </section>
   {% endif %}
 
-  <section>
+  <section class="landing-section">
     <div class="section-head">
-      <h2>Новые проекты</h2>
-      <a href="{% url "portfolio:list" %}?sort=new">Все новые проекты →</a>
+      <div>
+        <span class="section-head-kicker">МАРШРУТ // ИНТЕРАКТИВНЫЙ СТЕНД</span>
+        <h2>Как работает платформа</h2>
+      </div>
+    </div>
+
+    <div class="process-demo" id="process-demo">
+      <div class="process-top">
+        <span class="mono-kicker">4 ШАГА ОТ ИДЕИ ДО РЕГИОНАЛЬНОГО ФЕСТИВАЛЯ</span>
+        <button type="button" id="process-demo-toggle" class="btn-outline btn-sm">⏸ Пауза</button>
+      </div>
+
+      <div class="process-steps" role="tablist" aria-label="Этапы работы на платформе">
+        <button type="button" class="process-step-btn step-on" data-step-idx="0" role="tab" aria-selected="true">
+          <span class="process-step-num">01</span>
+          <span>Идея и проект</span>
+        </button>
+        <button type="button" class="process-step-btn" data-step-idx="1" role="tab" aria-selected="false">
+          <span class="process-step-num">02</span>
+          <span>Поиск команды</span>
+        </button>
+        <button type="button" class="process-step-btn" data-step-idx="2" role="tab" aria-selected="false">
+          <span class="process-step-num">03</span>
+          <span>Навыки и чат</span>
+        </button>
+        <button type="button" class="process-step-btn" data-step-idx="3" role="tab" aria-selected="false">
+          <span class="process-step-num">04</span>
+          <span>Афиша и защита</span>
+        </button>
+      </div>
+
+      <div class="process-stage">
+        <div class="process-panel">
+          <div data-step-panel="0">
+            <span class="process-panel-tab">ШАГ 01 // ПОРТФОЛИО</span>
+            <h3>Публикуй проекты на любом этапе</h3>
+            <p>
+              От первой идеи и прототипа на Arduino до готового веб-приложения.
+              Добавь описание, обложку, теги и ссылки на GitHub или демо. После
+              проверки модератором проект увидят участники из всей области.
+            </p>
+            <p><a href="{% url 'portfolio:list' %}" class="btn btn-sm">Открыть портфолио →</a></p>
+          </div>
+          <div data-step-panel="1" hidden>
+            <span class="process-panel-tab">ШАГ 02 // ДОСКА КОМАНД</span>
+            <h3>Находи напарников под конкретные роли</h3>
+            <p>
+              Нужен дизайнер интерфейсов, программист на Python или конструктор
+              роботов? Размести объявление на доске или откликнись на чужое —
+              отклики видны только автору и модераторам.
+            </p>
+            <p><a href="{% url 'team_board:list' %}" class="btn btn-sm">Смотреть объявления →</a></p>
+          </div>
+          <div data-step-panel="2" hidden>
+            <span class="process-panel-tab">ШАГ 03 // НАВЫКИ И ЧАТ</span>
+            <h3>Профиль с навыками и закрытый чат команды</h3>
+            <p>
+              Отметь в профиле языки, технологии и уровень владения. Когда
+              соберётся команда проекта, общайтесь в закрытом чате с ролями,
+              закрепами и бейджами наставников.
+            </p>
+            <p>
+              {% if user.is_authenticated %}
+                <a href="{% url 'accounts:skills' %}" class="btn btn-sm">Мои навыки →</a>
+              {% else %}
+                <a href="{% url 'accounts:register' %}" class="btn btn-sm">Создать профиль →</a>
+              {% endif %}
+            </p>
+          </div>
+          <div data-step-panel="3" hidden>
+            <span class="process-panel-tab">ШАГ 04 // СОРЕВНОВАНИЯ</span>
+            <h3>Выходи на мастер-классы и хакатоны</h3>
+            <p>
+              Следи за региональной афишей, скачивай напоминания в календарь
+              в формате <code>.ics</code> одним кликом и готовь проект к защите
+              перед жюри.
+            </p>
+            <p><a href="{% url 'events:list' %}" class="btn btn-sm">Перейти к афише →</a></p>
+          </div>
+        </div>
+
+        <div class="process-score-box">
+          <div>
+            <span class="mono-kicker">ГОТОВНОСТЬ КОМАНДЫ</span>
+            <div class="process-score-big" id="process-demo-score">25%</div>
+          </div>
+          <div>
+            <div class="process-meter" aria-hidden="true">
+              <div class="process-meter-fill" id="process-demo-fill"></div>
+            </div>
+            <p class="meta" style="margin-top:8px;">
+              Каждый этап приближает проект к публичному релизу и выступлению.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  {% if skill_groups or tags %}
+  <section class="landing-section">
+    <div class="section-head">
+      <div>
+        <span class="section-head-kicker">КАТАЛОГ // НАВЫКИ И ТЕГИ</span>
+        <h2>Направления и стек участников</h2>
+      </div>
+      <a href="{% url 'portfolio:list' %}">Все проекты по тегам →</a>
+    </div>
+
+    <div class="skill-constellation" id="skill-tree-demo">
+      <div class="sg-toolbar">
+        <div class="sg-cats-bar" id="skill-graph-cats" role="group" aria-label="Фильтр по категориям навыков"></div>
+        <div class="sg-toolbar-right">
+          <label for="skill-graph-search" class="sr-only">Поиск навыка</label>
+          <input type="search" id="skill-graph-search" class="sg-search" placeholder="Найти навык…" maxlength="60">
+          <button type="button" class="psys-ctrl-btn" id="skill-graph-expand" aria-pressed="false">⤢ Развернуть</button>
+        </div>
+      </div>
+
+      <div class="sg-legend" aria-hidden="true">
+        <span><i class="sg-dot is-skill"></i> Навык</span>
+        <span><i class="sg-dot is-project"></i> Проект</span>
+        <span><i class="sg-dot is-user"></i> Участник</span>
+        <span><i class="sg-dot is-mentor"></i> Наставник</span>
+      </div>
+
+      <div class="sg-workspace">
+        <div class="sg-canvas-wrap">
+          <svg id="skill-graph-svg" class="sg-svg" role="img" aria-label="Интерактивный граф навыков, проектов и участников"></svg>
+        </div>
+        <aside class="sg-inspector" id="skill-inspector" aria-live="polite"></aside>
+      </div>
+
+      <div id="skill-fallback-list">
+        {% for group in skill_groups %}
+          <p class="skill-group">
+            <b>{{ group.category }}:</b>
+            {% for skill_name in group.items %}
+              <span class="skill-node">{{ skill_name }}</span>
+            {% endfor %}
+          </p>
+        {% endfor %}
+      </div>
+
+      {% if tags %}
+        <div class="tag-cloud-bar">
+          <span class="mono-kicker" style="margin-bottom:10px;">ПОПУЛЯРНЫЕ ТЕГИ ПРОЕКТОВ</span>
+          <div>
+            {% for tag in tags %}
+              <a class="tag" href="{% url 'portfolio:list' %}?tag={{ tag.id }}">#{{ tag.name }} ({{ tag.projects_count }})</a>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
+    </div>
+    {{ skill_graph|json_script:"skill-graph-data" }}
+  </section>
+  {% endif %}
+
+  <section class="landing-section">
+    <div class="section-head">
+      <div>
+        <span class="section-head-kicker">ПОРТФОЛИО // СВЕЖИЕ РЕЛИЗЫ</span>
+        <h2>Новые проекты</h2>
+      </div>
+      <a href="{% url 'portfolio:list' %}?sort=new">Все новые проекты →</a>
     </div>
     <div class="card-grid">
       {% for project in projects %}
         <div class="card">
           {% if project.image %}
-            <img src="{{ project.image.url }}" alt="{{ project.title }}">
+            <img src="{{ project.image.url }}" alt="{{ project.title }}" loading="lazy" decoding="async">
           {% else %}
-            <div style="width:100%; height:170px; background:var(--brand-light); border-radius:8px; display:flex; align-items:center; justify-content:center; color:var(--brand-hover); font-weight:700; font-size:1.25rem;">
-              {{ project.title|slice:":1" }}
-            </div>
+            <div class="card-placeholder">{{ project.title|slice:":1" }}</div>
           {% endif %}
+          <p><span class="badge stage-{{ project.stage }}">{{ project.get_stage_display }}</span></p>
           <h3><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h3>
           <p class="meta">
-            <a href="{% url "accounts:profile" project.author.id %}">{{ project.author.username }}</a>
+            <a href="{% url 'accounts:profile' project.author.id %}">{{ project.author.username }}</a>
             · голосов: {{ project.votes_count }}
           </p>
         </div>
@@ -82,10 +270,13 @@
     </div>
   </section>
 
-  <section>
+  <section class="landing-section">
     <div class="section-head">
-      <h2>Ближайшие события</h2>
-      <a href="{% url "events:list" %}">Вся афиша →</a>
+      <div>
+        <span class="section-head-kicker">АФИША // БЛИЖАЙШИЕ ДАТЫ</span>
+        <h2>Ближайшие события</h2>
+      </div>
+      <a href="{% url 'events:list' %}">Вся афиша →</a>
     </div>
     <div class="card-grid">
       {% for event in events %}
@@ -100,18 +291,22 @@
     </div>
   </section>
 
-  <section>
+  <section class="landing-section">
     <div class="section-head">
-      <h2>Ищут команду</h2>
-      <a href="{% url "team_board:list" %}">Все объявления →</a>
+      <div>
+        <span class="section-head-kicker">КОМАНДЫ // ОТКРЫТЫЙ НАБОР</span>
+        <h2>Ищут команду</h2>
+      </div>
+      <a href="{% url 'team_board:list' %}">Все объявления →</a>
     </div>
     <div class="card-grid">
       {% for post in posts %}
         <div class="card">
+          <p><span class="badge badge-pending">Набор открыт</span></p>
           <h3><a href="{{ post.get_absolute_url }}">{{ post.title }}</a></h3>
           <p><b>Ищем:</b> {{ post.looking_for }}</p>
           <p class="meta">
-            <a href="{% url "accounts:profile" post.author.id %}">{{ post.author.username }}</a>
+            <a href="{% url 'accounts:profile' post.author.id %}">{{ post.author.username }}</a>
           </p>
         </div>
       {% empty %}
@@ -119,4 +314,9 @@
       {% endfor %}
     </div>
   </section>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'js/nebula-hero.js' %}?v=1" defer></script>
+  <script src="{% static 'js/skill-graph.js' %}?v=2" defer></script>
 {% endblock %}

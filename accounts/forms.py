@@ -2,6 +2,8 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
 
+from core.images import optimize_uploaded_image
+
 from .models import PortfolioItem, Profile, ProfileComment, Skill, UserSkill
 
 
@@ -29,6 +31,9 @@ class ProfileForm(forms.ModelForm):
     class Meta:
         model = Profile
         fields = ("school", "city", "interests", "about", "avatar", 'allow_comments')
+
+    def clean_avatar(self):
+        return optimize_uploaded_image(self.cleaned_data.get("avatar"), max_size=(512, 512))
 
 
 class SkillForm(forms.Form):

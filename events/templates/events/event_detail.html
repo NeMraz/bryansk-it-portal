@@ -24,17 +24,72 @@
 
   {% if event.is_past %}
     <p>Это событие уже прошло.</p>
-  {% elif event.registration_url %}
-    <p>
-      <a href="{{ event.registration_url }}" target="_blank" rel="noopener">
-        Регистрация и подробности
-      </a>
-    </p>
+  {% else %}
+    <div class="card" style="margin:18px 0;">
+      <div class="btn-group" style="margin-top:0; align-items:center;">
+        {% if user.is_authenticated %}
+          <form method="post" action="{% url 'events:attend' event.pk %}" class="inline-form">
+            {% csrf_token %}
+            {% if user_attending %}
+              <button type="submit" class="btn btn-sm">✓ Вы идёте (отменить)</button>
+            {% else %}
+              <button type="submit" class="btn btn-sm">Пойду</button>
+            {% endif %}
+          </form>
+        {% else %}
+          <a href="{% url 'accounts:login' %}" class="btn btn-sm">Войдите, чтобы отметить «Пойду»</a>
+        {% endif %}
+        <span class="badge">Участников: {{ attendees_count }}</span>
+        <a href="{% url 'events:ics' event.pk %}" class="btn-outline btn-sm">Добавить в календарь (.ics)</a>
+        {% if event.registration_url %}
+          <a href="{{ event.registration_url }}" target="_blank" rel="noopener" class="btn-outline btn-sm">
+            Регистрация ↗
+          </a>
+        {% endif %}
+      </div>
+
+      {% if attendees %}
+        <div style="margin-top:12px;">
+          <span class="mono-kicker" style="margin-bottom:6px;">СОБИРАЮТСЯ ПОЙТИ</span>
+          <div class="sg-ins-users">
+            {% for att in attendees %}
+              <a href="{% url 'accounts:profile' att.user.id %}" class="sg-ins-user-chip">{{ att.user.username }}</a>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
+    </div>
   {% endif %}
 
-  {% if not event.is_past %}
-    <p><a href="{% url 'events:ics' event.pk %}" class="btn-ghost btn-sm">Добавить в календарь</a></p>
-  {% endif %}
+  <section id="event-teams" class="landing-section" style="margin-top:24px;">
+    <div class="section-head">
+      <div>
+        <span class="section-head-kicker">КОМАНДЫ // СОБЫТИЕ</span>
+        <h2>Ищут команду на это событие ({{ event_posts|length }})</h2>
+      </div>
+      <div class="btn-group" style="margin-top:0;">
+        {% if user.is_authenticated and not event.is_past %}
+          <a href="{% url 'team_board:create' %}?event={{ event.pk }}" class="btn btn-sm">+ Собрать команду</a>
+        {% endif %}
+        <a href="{% url 'team_board:list' %}?event={{ event.pk }}" class="btn-outline btn-sm">Все объявления события →</a>
+      </div>
+    </div>
+
+    <div class="card-grid">
+      {% for post in event_posts %}
+        <div class="card">
+          <p><span class="badge badge-pending">Набор открыт</span></p>
+          <h3><a href="{{ post.get_absolute_url }}">{{ post.title }}</a></h3>
+          <p><b>Ищем:</b> {{ post.looking_for }}</p>
+          <p class="meta">
+            Автор: <a href="{% url 'accounts:profile' post.author.id %}">{{ post.author.username }}</a>
+          </p>
+        </div>
+      {% empty %}
+        <p class="empty">Пока никто не разместил объявление о сборе команды на это событие.</p>
+      {% endfor %}
+    </div>
+  </section>
 
   {% if perms.events.change_event %}
     <p><a href="{% url 'admin:events_event_change' event.pk %}" class="btn-ghost btn-sm">Изменить в админке</a></p>

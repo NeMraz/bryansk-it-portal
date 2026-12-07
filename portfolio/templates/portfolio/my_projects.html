@@ -11,6 +11,7 @@
       <h2><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h2>
       <div class="status-chip status-chip-{{ project.status }}">
         {{ project.get_status_display }}
+        · Этап: <b>{{ project.get_stage_display }}</b>
       </div>
 
       {% if project.status == "rejected" and project.moderator_comment %}
@@ -18,10 +19,28 @@
         <p>Исправьте проект и сохраните его: он уйдёт на повторную проверку.</p>
       {% endif %}
 
-      <p>
+      <form method="post" action="{% url 'portfolio:change_stage' project.pk %}" class="btn-group" style="margin: 10px 0;">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <span class="meta" style="align-self:center;">Этап:</span>
+        {% for value, label in stage_choices %}
+          <button type="submit" name="stage" value="{{ value }}"
+                  class="{% if project.stage == value %}btn btn-sm{% else %}btn-outline btn-sm{% endif %}"
+                  {% if project.stage == value %}disabled{% endif %}>
+            {{ label }}
+          </button>
+        {% endfor %}
+      </form>
+
+      <div class="btn-group">
+        {% if project.status == "approved" %}
+          <a href="{% url 'portfolio:chat' project.pk %}" class="btn btn-sm">💬 Чат команды</a>
+          <a href="{% url 'portfolio:board' project.pk %}" class="btn-outline btn-sm">📋 Канбан</a>
+          <a href="{% url 'portfolio:team' project.pk %}" class="btn-outline btn-sm">Команда</a>
+        {% endif %}
         <a href="{% url "portfolio:edit" project.pk %}" class="btn-outline btn-sm">Редактировать</a>
         <a href="{% url "portfolio:delete" project.pk %}" class="btn-ghost btn-sm">Удалить</a>
-      </p>
+      </div>
     </div>
   {% empty %}
     <p>У вас пока нет проектов.</p>

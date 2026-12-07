@@ -408,6 +408,9 @@ class StaticPagesTests(TestCase):
 
 class SeedDemoTests(TestCase):
     def test_seed_is_repeatable_and_reset_removes_only_demo_data(self):
+        from events.models import EventAttendance
+        from portfolio.models import BoardTask, ChatMessage, MentorReview, ProjectMember, ProjectUpdate
+
         ordinary_user = make_user("ordinary_user")
         ordinary_project = make_project(
             ordinary_user,
@@ -423,18 +426,32 @@ class SeedDemoTests(TestCase):
                 first_response_count = Response.objects.count()
                 first_event_count = Event.objects.count()
                 first_report_count = Report.objects.count()
+                first_task_count = BoardTask.objects.count()
+                first_update_count = ProjectUpdate.objects.count()
+                first_attendance_count = EventAttendance.objects.count()
+                first_review_count = MentorReview.objects.count()
+                first_member_count = ProjectMember.objects.count()
+                first_chat_count = ChatMessage.objects.count()
 
-                self.assertEqual(first_project_count, 9)
-                self.assertEqual(first_post_count, 5)
-                self.assertEqual(first_response_count, 2)
-                self.assertEqual(first_event_count, 7)
+                self.assertEqual(first_project_count, 15)
+                self.assertEqual(first_post_count, 10)
+                self.assertEqual(first_response_count, 8)
+                self.assertEqual(first_event_count, 11)
                 self.assertEqual(first_report_count, 1)
+                self.assertEqual(first_task_count, 22)
+                self.assertGreater(first_update_count, 10)
+                self.assertGreater(first_attendance_count, 25)
+                self.assertEqual(first_review_count, 5)
+                self.assertGreater(first_member_count, 8)
+                self.assertGreater(first_chat_count, 6)
+                self.assertGreater(PortfolioItem.objects.count(), 8)
+                self.assertGreater(ProfileComment.objects.count(), 6)
                 self.assertEqual(
                     Project.objects.filter(
                         author__username__startswith="demo_",
                         status=Project.Status.APPROVED,
                     ).count(),
-                    6,
+                    12,
                 )
                 self.assertEqual(
                     Project.objects.filter(
@@ -463,7 +480,7 @@ class SeedDemoTests(TestCase):
                     ).exists()
                 )
                 cover_paths = list(Path(media_dir).rglob("*.png"))
-                self.assertEqual(len(cover_paths), 8)
+                self.assertEqual(len(cover_paths), 27)
 
                 call_command("seed_demo", "--yes", stdout=StringIO())
                 self.assertEqual(Project.objects.count(), first_project_count)
@@ -471,7 +488,11 @@ class SeedDemoTests(TestCase):
                 self.assertEqual(Response.objects.count(), first_response_count)
                 self.assertEqual(Event.objects.count(), first_event_count)
                 self.assertEqual(Report.objects.count(), first_report_count)
-                self.assertEqual(len(list(Path(media_dir).rglob("*.png"))), 8)
+                self.assertEqual(BoardTask.objects.count(), first_task_count)
+                self.assertEqual(ProjectUpdate.objects.count(), first_update_count)
+                self.assertEqual(EventAttendance.objects.count(), first_attendance_count)
+                self.assertEqual(MentorReview.objects.count(), first_review_count)
+                self.assertEqual(len(list(Path(media_dir).rglob("*.png"))), 27)
 
                 call_command(
                     "seed_demo",
@@ -485,6 +506,12 @@ class SeedDemoTests(TestCase):
                 self.assertEqual(Response.objects.count(), 0)
                 self.assertEqual(Event.objects.count(), 1)
                 self.assertEqual(Report.objects.count(), 0)
+                self.assertEqual(BoardTask.objects.count(), 0)
+                self.assertEqual(ProjectUpdate.objects.count(), 0)
+                self.assertEqual(EventAttendance.objects.count(), 0)
+                self.assertEqual(MentorReview.objects.count(), 0)
+                self.assertEqual(PortfolioItem.objects.count(), 0)
+                self.assertEqual(ProfileComment.objects.count(), 0)
                 self.assertTrue(
                     get_user_model().objects.filter(pk=ordinary_user.pk).exists()
                 )
@@ -859,3 +886,323 @@ class NewReportKindsTests(TestCase):
             {'reason': 'spam', 'details': ''},
         )
         self.assertEqual(Report.objects.count(), 0)
+
+
+class RegressionFixTests(TestCase):
+    def test_project_owner_can_report_team_application_and_delete_when_missing(self):
+        from portfolio.models import ProjectMember
+
+        owner = make_user("app_owner")
+        applicant = make_user("app_applicant")
+        moderator = make_user("app_mod", role="moderator")
+        project = make_project(owner)
+        application = ProjectMember.objects.create(
+            project=project,
+            user=applicant,
+            status=ProjectMember.Status.APPLIED,
+            message="Спам-заявка",
+        )
+
+        self.client.force_login(applicant)
+        denied = self.client.post(
+            reverse("core:report", args=["team_application", application.pk]),
+            {"reason": Report.Reason.SPAM, "details": ""},
+        )
+        self.assertEqual(denied.status_code, 404)
+
+        self.client.force_login(owner)
+        allowed = self.client.post(
+            reverse("core:report", args=["team_application", application.pk]),
+            {"reason": Report.Reason.SPAM, "details": ""},
+        )
+        self.assertEqual(allowed.status_code, 302)
+        report = Report.objects.get(
+            kind=Report.Kind.TEAM_APPLICATION,
+            object_id=application.pk,
+        )
+
+        application.delete()
+        self.client.force_login(moderator)
+        response = self.client.post(
+            reverse("core:report_handle", args=[report.pk]),
+            {"action": "delete"},
+        )
+        self.assertRedirects(response, reverse("core:reports"))
+        report.refresh_from_db()
+        self.assertEqual(report.status, Report.Status.RESOLVED)
+
+    def test_staff_bar_visibility_uses_permissions_not_is_staff(self):
+        organizer = make_user("bar_organizer", role="organizer", is_staff=True)
+        self.client.force_login(organizer)
+        organizer_home = self.client.get(reverse("home"))
+        self.assertNotContains(organizer_home, reverse("core:reports"))
+        self.assertContains(
+            organizer_home,
+            reverse("admin:events_event_changelist"),
+        )
+
+        moderator = make_user("bar_moderator", role="moderator", is_staff=False)
+        self.client.force_login(moderator)
+        moderator_home = self.client.get(reverse("home"))
+        self.assertContains(moderator_home, reverse("core:reports"))
+        self.assertContains(moderator_home, reverse("portfolio:moderation"))
+
+    def test_forms_render_stage_project_and_allow_comments_fields(self):
+        user = make_user("form_user")
+        self.client.force_login(user)
+
+        project_form = self.client.get(reverse("portfolio:create"))
+        self.assertContains(project_form, 'name="stage"')
+
+        post_form = self.client.get(reverse("team_board:create"))
+        self.assertContains(post_form, 'name="project"')
+
+        profile_form = self.client.get(reverse("accounts:profile_edit"))
+        self.assertContains(profile_form, 'name="allow_comments"')
+
+    def test_home_prototype_renders_cosmic_hero_and_hides_pending_tags(self):
+        from portfolio.models import Tag
+
+        author = make_user("proto_author")
+        public_tag = Tag.objects.create(name="WebProto")
+        secret_tag = Tag.objects.create(name="SecretPendingTag")
+        pub_project = make_project(author, title="Публичный прототип")
+        pub_project.tags.add(public_tag)
+        hidden_project = make_project(author, approved=False, title="Скрытый прототип")
+        hidden_project.tags.add(secret_tag)
+
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="nebula-canvas"')
+        self.assertContains(response, 'id="process-demo"')
+        self.assertContains(response, 'id="skill-tree-demo"')
+        self.assertContains(response, "WebProto")
+        self.assertNotContains(response, "SecretPendingTag")
+
+    def test_skill_graph_links_skills_to_approved_projects_and_mentors(self):
+        import json
+        from django.contrib.auth.models import Group
+        from accounts.models import Skill, UserSkill
+        from core.roles import MENTOR_GROUP
+        from portfolio.models import Tag
+
+        mentor = make_user("graph_mentor")
+        mentor.groups.add(Group.objects.get(name=MENTOR_GROUP))
+        skill = Skill.objects.get(name="Python")
+        UserSkill.objects.create(
+            user=mentor,
+            skill=skill,
+            level=UserSkill.Level.ADVANCED,
+        )
+
+        tag = Tag.objects.create(name="Python")
+        pub = make_project(mentor, title="Граф-проект")
+        pub.tags.add(tag)
+        pending = make_project(mentor, approved=False, title="Секретный граф-проект")
+        pending.tags.add(tag)
+
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="skill-graph-data"')
+        self.assertContains(response, 'id="skill-graph-svg"')
+
+        graph = response.context["skill_graph"]
+        python_node = next(s for s in graph["skills"] if s["name"] == "Python")
+        proj_titles = [p["title"] for p in python_node["projects"]]
+        self.assertIn("Граф-проект", proj_titles)
+        self.assertNotIn("Секретный граф-проект", proj_titles)
+        self.assertTrue(
+            any(
+                u["username"] == "graph_mentor" and u["is_mentor"] is True
+                for u in python_node["users"]
+            )
+        )
+        # Проверяем, что JSON сериализуется без ошибок
+        self.assertTrue(json.dumps(graph))
+
+
+class SafeMarkdownTests(SimpleTestCase):
+    def test_escapes_raw_html_and_blocks_javascript_links(self):
+        from core.markdown_safe import render_safe_markdown
+
+        raw = (
+            "## Заголовок\n\n"
+            "<script>alert(1)</script> **жирный** *курсив* `a < b`\n\n"
+            "- [Безопасная](https://example.com/demo)\n"
+            "- [Опасная](javascript:alert(1))\n\n"
+            "```python\nprint('ok')\n```"
+        )
+        rendered = render_safe_markdown(raw)
+        self.assertIn("<h3>Заголовок</h3>", rendered)
+        self.assertIn("<strong>жирный</strong>", rendered)
+        self.assertIn("<em>курсив</em>", rendered)
+        self.assertIn("<code>a &lt; b</code>", rendered)
+        self.assertNotIn("<script>", rendered)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", rendered)
+        self.assertIn('href="https://example.com/demo"', rendered)
+        self.assertNotIn('href="javascript:', rendered)
+        self.assertIn('<pre class="md-code" data-lang="python"><code>print(&#x27;ok&#x27;)</code></pre>', rendered)
+
+
+class ImageOptimizationTests(SimpleTestCase):
+    def test_resizes_converts_and_strips_exif_metadata(self):
+        from io import BytesIO
+        from PIL import Image
+        from core.images import optimize_uploaded_image
+
+        img = Image.new("RGB", (2400, 1600), (30, 120, 210))
+        exif = Image.Exif()
+        exif[0x010F] = "SecretPhoneMaker"
+        exif[0x0110] = "SecretPhoneModel"
+        buf = BytesIO()
+        img.save(buf, format="JPEG", exif=exif.tobytes())
+
+        uploaded = SimpleUploadedFile(
+            "photo.jpg",
+            buf.getvalue(),
+            content_type="image/jpeg",
+        )
+        optimized = optimize_uploaded_image(uploaded, max_size=(512, 512))
+        self.assertTrue(optimized.name.endswith((".webp", ".jpg")))
+
+        with Image.open(optimized) as clean_img:
+            self.assertLessEqual(clean_img.width, 512)
+            self.assertLessEqual(clean_img.height, 512)
+            self.assertEqual(len(clean_img.getexif()), 0)
+
+
+class UnifiedSearchFTSTests(TestCase):
+    def test_fts5_searches_cyrillic_across_entities_and_hides_unpublished(self):
+        from portfolio.models import Project
+
+        author = make_user("квант_ученик")
+        approved = make_project(author, title="Квантовый бот на Python")
+        pending = make_project(author, approved=False, title="Квантовый черновик")
+        make_post(author, title="Квантовая команда")
+        make_event(days=4, title="Квантовый хакатон")
+
+        resp = self.client.get(reverse("search"), {"q": "квантов"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, approved.title)
+        self.assertContains(resp, "Квантовая команда")
+        self.assertContains(resp, "Квантовый хакатон")
+        self.assertNotContains(resp, pending.title)
+
+        # Фильтр по типу сущности
+        only_projects = self.client.get(reverse("search"), {"q": "квантов", "kind": "project"})
+        self.assertContains(only_projects, approved.title)
+        self.assertNotContains(only_projects, "Квантовая команда")
+
+        # После одобрения проект автоматически индексируется сигналом
+        pending.status = Project.Status.APPROVED
+        pending.save()
+        after_approve = self.client.get(reverse("search"), {"q": "черновик"})
+        self.assertContains(after_approve, pending.title)
+
+    def test_non_sqlite_orm_fallback_returns_matching_entities(self):
+        from unittest.mock import patch
+        from core.search import search_all, search_ids
+
+        author = make_user("pg_fallback_user")
+        approved = make_project(author, title="PostgreSQL навигатор")
+        make_project(author, approved=False, title="PostgreSQL скрытый")
+
+        with patch("core.search._is_sqlite", return_value=False):
+            ids = search_ids("project", "PostgreSQL")
+            self.assertEqual(ids, [approved.pk])
+            items = search_all("PostgreSQL")
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["title"], approved.title)
+
+
+class NotificationsPaginationAndPasswordLinkTests(TestCase):
+    def test_notifications_paginated_highlight_new_and_mark_read(self):
+        user = make_user("notif_paginated_user")
+        for i in range(23):
+            Notification.objects.create(recipient=user, text=f"Прочитанное #{i}", is_read=True)
+        unread = Notification.objects.create(recipient=user, text="Свежее уведомление", is_read=False)
+
+        self.client.force_login(user)
+        page1 = self.client.get(reverse("notifications"))
+        self.assertEqual(page1.status_code, 200)
+        self.assertContains(page1, "Свежее уведомление")
+        self.assertContains(page1, "Новое")
+        self.assertContains(page1, "?page=2")
+        self.assertEqual(len(page1.context["items"]), 20)
+
+        unread.refresh_from_db()
+        self.assertTrue(unread.is_read)
+
+        page2 = self.client.get(reverse("notifications"), {"page": 2})
+        self.assertEqual(page2.status_code, 200)
+        self.assertEqual(len(page2.context["items"]), 4)
+
+    def test_password_change_link_visible_in_menu_and_profile(self):
+        user = make_user("pw_link_user")
+        self.client.force_login(user)
+        pw_url = reverse("accounts:password_change")
+
+        for url in (
+            reverse("home"),
+            reverse("accounts:profile", args=[user.pk]),
+            reverse("accounts:profile_edit"),
+        ):
+            with self.subTest(url=url):
+                resp = self.client.get(url)
+                self.assertEqual(resp.status_code, 200)
+                self.assertContains(resp, pw_url)
+
+
+class SchoolsAtlasTests(TestCase):
+    def test_schools_atlas_ranking_and_filters(self):
+        from accounts.models import Profile, Skill, UserSkill
+        from portfolio.models import ProjectUpdate, Vote
+
+        mentor_user = make_user("atlas_mentor")
+        mentor_user.groups.add(Group.objects.get(name="Наставники"))
+        Profile.objects.update_or_create(
+            user=mentor_user,
+            defaults={"school": "  IT-Куб  Брянск ", "city": "Брянск"},
+        )
+        py, _ = Skill.objects.get_or_create(name="Python", defaults={"category": Skill.Category.LANGUAGE})
+        UserSkill.objects.create(user=mentor_user, skill=py, level=UserSkill.Level.ADVANCED)
+        proj1 = make_project(mentor_user, title="Умная теплица")
+        voter = make_user("atlas_voter")
+        Vote.objects.create(project=proj1, user=voter)
+        ProjectUpdate.objects.create(project=proj1, author=mentor_user, title="v1", body="Старт")
+
+        student_user = make_user("atlas_student")
+        Profile.objects.update_or_create(
+            user=student_user,
+            defaults={"school": "Кванториум", "city": "Клинцы"},
+        )
+        make_project(student_user, title="Робот-разведчик")
+
+        Profile.objects.update_or_create(
+            user=make_user("atlas_empty"),
+            defaults={"school": "", "city": "Брянск"},
+        )
+        inactive = make_user("atlas_inactive")
+        inactive.is_active = False
+        inactive.save(update_fields=["is_active"])
+        Profile.objects.update_or_create(
+            user=inactive,
+            defaults={"school": "Скрытая школа", "city": "Брянск"},
+        )
+
+        resp = self.client.get(reverse("schools"))
+        self.assertEqual(resp.status_code, 200)
+        centers = resp.context["centers"]
+        self.assertEqual([c["name"] for c in centers], ["IT-Куб Брянск", "Кванториум"])
+        self.assertEqual(centers[0]["rank"], 1)
+        self.assertEqual(centers[0]["score"], 24)
+        self.assertEqual(centers[1]["rank"], 2)
+        self.assertEqual(centers[1]["score"], 14)
+        self.assertNotContains(resp, "Скрытая школа")
+        self.assertEqual(len(resp.context["top_chart"]), 2)
+
+        by_city = self.client.get(reverse("schools"), {"city": "Клинцы"})
+        self.assertEqual([c["name"] for c in by_city.context["centers"]], ["Кванториум"])
+
+        by_skill = self.client.get(reverse("schools"), {"q": "Python"})
+        self.assertEqual([c["name"] for c in by_skill.context["centers"]], ["IT-Куб Брянск"])

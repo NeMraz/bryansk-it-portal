@@ -1,0 +1,97 @@
+{% load static %}
+{% if ss_data.stars %}
+  <section id="{{ ss_section_id }}"
+           class="psys-shell"
+           data-psys-script="{{ ss_script_id }}"
+           data-psys-cards="{{ ss_cards_target }}"
+           data-psys-storage="{{ ss_storage_key }}"
+           aria-label="{{ ss_title }}">
+    <div class="psys-head">
+      <div>
+        <span class="psys-eyebrow">{{ ss_eyebrow }} // ЗВЁЗД: {{ ss_data.stars|length }}</span>
+        <h2 class="psys-title">{{ ss_title }}</h2>
+      </div>
+      <div class="psys-controls">
+        <button type="button"
+                class="psys-ctrl-btn"
+                data-psys-motion
+                data-psys-pause-text="{{ ss_pause_label|default:'Пауза орбит' }}"
+                data-psys-play-text="{{ ss_play_label|default:'Запустить' }}">{{ ss_pause_label|default:"Пауза орбит" }}</button>
+        <button type="button"
+                class="psys-ctrl-btn"
+                data-psys-labels
+                title="Переключить плотность подписей">Подписи: авто</button>
+        <div class="psys-zoom-group" role="group" aria-label="Масштаб карты">
+          <button type="button" class="psys-ctrl-btn" data-psys-zoom="out" aria-label="Уменьшить масштаб">−</button>
+          <button type="button" class="psys-ctrl-btn" data-psys-zoom="reset" title="Сбросить вид">1:1</button>
+          <button type="button" class="psys-ctrl-btn" data-psys-zoom="in" aria-label="Увеличить масштаб">+</button>
+        </div>
+        <button type="button"
+                class="psys-ctrl-btn"
+                data-psys-expand
+                aria-pressed="false">⤢ Развернуть</button>
+      </div>
+    </div>
+
+    <div class="psys-filters">
+      <div class="psys-orbit-pills" data-psys-orbits role="group" aria-label="Фильтр по орбитам">
+        <button type="button" class="psys-pill is-active" data-orbit="all">{{ ss_all_label|default:"Все орбиты" }} ({{ ss_data.stars|length }})</button>
+        {% for orbit in ss_data.orbits %}
+          <button type="button" class="psys-pill psys-pill-{{ orbit.tone }}" data-orbit="{{ orbit.id }}">
+            {{ orbit.roman }} · {{ orbit.label }}
+          </button>
+        {% endfor %}
+      </div>
+      {% if ss_data.constellations %}
+        <div class="psys-constellations" data-psys-constellations role="group" aria-label="{{ ss_constellation_label|default:'Созвездия' }}">
+          <span class="psys-filter-label">{{ ss_constellation_label|default:"Созвездия:" }}</span>
+          <button type="button" class="psys-tag-chip is-active" data-tag-id="">Все</button>
+          {% for tag in ss_data.constellations %}
+            <button type="button" class="psys-tag-chip" data-tag-id="{{ tag.id }}">{% if "prefix" in tag %}{{ tag.prefix }}{% else %}#{% endif %}{{ tag.name }} ({{ tag.count }})</button>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+
+    <div class="psys-workspace">
+      <div class="psys-canvas-stage" data-psys-stage-wrap>
+        <canvas class="psys-bg-canvas" data-psys-bg-canvas aria-hidden="true"></canvas>
+        <svg id="{{ ss_canvas_id }}"
+             class="psys-svg"
+             data-psys-svg
+             tabindex="0"
+             role="img"
+             aria-label="{{ ss_title }}"></svg>
+        <div class="psys-hud-legend" aria-hidden="true">
+          {% for orbit in ss_data.orbits %}
+            <span><i class="psys-dot is-{{ orbit.tone }}"></i> {{ orbit.label }}</span>
+          {% endfor %}
+          {% if ss_data.ring_label %}
+            <span><i class="psys-dot is-mentor"></i> {{ ss_data.ring_label }}</span>
+          {% endif %}
+          {% if ss_data.moon_label %}
+            <span><i class="psys-dot is-moon"></i> {{ ss_data.moon_label }}</span>
+          {% endif %}
+        </div>
+        <div class="psys-hud-hint">
+          Клик по звезде — детали · Колесо / перетаскивание — обзор · Стрелки ← → — выбор
+        </div>
+        <div class="psys-tooltip" data-psys-tooltip hidden></div>
+      </div>
+
+      <aside class="psys-inspector" aria-live="polite" aria-label="Панель выбранного элемента">
+        <div class="psys-insp-top">
+          <span class="psys-eyebrow" data-psys-index>SECTOR 1 / {{ ss_data.stars|length }}</span>
+          <div class="psys-nav-btns">
+            <button type="button" class="psys-ctrl-btn" data-psys-prev aria-label="Предыдущая звезда">←</button>
+            <button type="button" class="psys-ctrl-btn" data-psys-next aria-label="Следующая звезда">→</button>
+          </div>
+        </div>
+        <div class="psys-insp-body" data-psys-insp-body></div>
+      </aside>
+    </div>
+  </section>
+{% endif %}
+
+{{ ss_data|json_script:ss_script_id }}
+<script src="{% static 'js/star-system.js' %}?v=4" defer></script>

@@ -18,14 +18,16 @@
         <li>Удалять чужие сообщения: {{ role.can_delete_messages|yesno:"да,нет" }}</li>
         <li>Закреплять сообщения: {{ role.can_pin|yesno:"да,нет" }}</li>
       </ul>
-      <a href="{% url 'portfolio:role_edit' project.pk role.pk %}">Изменить</a>
-      {% if not role.is_default %}
-        <form method="post" action="{% url 'portfolio:role_delete' project.pk role.pk %}" style="display:inline"
-              onsubmit="return confirm('Удалить роль?');">
-          {% csrf_token %}
-          <button type="submit" class="btn-outline btn-small">Удалить</button>
-        </form>
-      {% endif %}
+      <div class="btn-group">
+        <a href="{% url 'portfolio:role_edit' project.pk role.pk %}" class="btn btn-outline btn-sm">Изменить</a>
+        {% if not role.is_default %}
+          <form method="post" action="{% url 'portfolio:role_delete' project.pk role.pk %}" style="display:inline"
+                onsubmit="return confirm('Удалить роль?');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline btn-sm">Удалить</button>
+          </form>
+        {% endif %}
+      </div>
     </div>
   {% endfor %}
   <p class="meta">Ролей: {{ roles|length }} из {{ max_roles }}.</p>
@@ -43,7 +45,7 @@
               <option value="{{ role.pk }}" {% if role.pk == item.effective_role.pk %}selected{% endif %}>{{ role.name }}</option>
             {% endfor %}
           </select>
-          <button type="submit" class="btn-outline btn-small">Назначить</button>
+          <button type="submit" class="btn btn-outline btn-sm">Назначить</button>
         </form>
       </li>
     {% empty %}
@@ -56,6 +58,6 @@
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">Создать роль</button>
+    <button type="submit" class="btn">Создать роль</button>
   </form>
 {% endblock %}

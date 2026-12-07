@@ -60,6 +60,8 @@ def get_access(project, user):
         return NO_ACCESS
     if user == project.author:
         return OWNER_ACCESS
+    if user == project.mentor:
+        return Access(is_member=True, can_write=True, can_pin=True)
     member = (
         ProjectMember.objects
         .filter(project=project, user=user, status=ProjectMember.Status.ACCEPTED)

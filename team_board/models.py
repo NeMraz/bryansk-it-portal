@@ -29,6 +29,17 @@ class TeamPost(models.Model):
         on_delete=models.SET_NULL, related_name='team_posts',
         verbose_name='Проект',
     )
+    event = models.ForeignKey(
+        'events.Event', null=True, blank=True,
+        on_delete=models.SET_NULL, related_name='team_posts',
+        verbose_name='Мероприятие',
+    )
+    skills = models.ManyToManyField(
+        'accounts.Skill',
+        blank=True,
+        related_name='team_posts',
+        verbose_name='Нужные навыки',
+    )
     is_open = models.BooleanField("Набор открыт", default=True)
     status = models.CharField(
         "Статус",

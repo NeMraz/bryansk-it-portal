@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Проекты · IT-Брянск{% endblock %}
 
@@ -31,28 +32,40 @@
     {% endif %}
   </form>
 
-  <p class="meta">
-    Сортировка:
-    {% if sort == "new" %}<b>Новые</b>{% else %}<a href="?{{ filter_query }}&amp;sort=new">Новые</a>{% endif %}
-    |
-    {% if sort == "popular" %}<b>Популярные</b>{% else %}<a href="?{{ filter_query }}&amp;sort=popular">Популярные</a>{% endif %}
-  </p>
+  <div class="psys-topbar">
+    <p class="meta" style="margin:0;">
+      Сортировка:
+      {% if sort == "new" %}<b>Новые</b>{% else %}<a href="?{{ filter_query }}&amp;sort=new">Новые</a>{% endif %}
+      |
+      {% if sort == "popular" %}<b>Популярные</b>{% else %}<a href="?{{ filter_query }}&amp;sort=popular">Популярные</a>{% endif %}
+      {% if q or selected_tag or stage %}
+        · Найдено проектов: <b>{{ page_obj.paginator.count }}</b>
+      {% endif %}
+    </p>
+    <div class="psys-topbar-actions">
+      {% if star_system_data.stars %}
+        <div class="psys-view-switch" role="group" aria-label="Режим отображения проектов">
+          <button type="button" class="psys-pill is-active" data-psys-view="both" data-psys-target="project-star-system">Космос + список</button>
+          <button type="button" class="psys-pill" data-psys-view="cosmos" data-psys-target="project-star-system">Только система</button>
+          <button type="button" class="psys-pill" data-psys-view="cards" data-psys-target="project-star-system">Только карточки</button>
+        </div>
+      {% endif %}
+      {% if user.is_authenticated %}
+        <a href="{% url "portfolio:create" %}" class="btn btn-sm">+ Добавить проект</a>
+      {% else %}
+        <a href="{% url "accounts:login" %}" class="btn-outline btn-sm">Войти, чтобы добавить</a>
+      {% endif %}
+    </div>
+  </div>
 
-  {% if q or selected_tag or stage %}
-    <p>Найдено проектов: {{ page_obj.paginator.count }}</p>
-  {% endif %}
+  {% include "includes/star_system.html" with ss_data=star_system_data ss_script_id="project-star-system-data" ss_section_id="project-star-system" ss_canvas_id="project-star-canvas" ss_cards_target="project-cards-section" ss_storage_key="psys_view_projects" ss_eyebrow="ORBITAL MAP" ss_title="Звёздная система проектов" ss_constellation_label="Созвездия:" %}
 
-  {% if user.is_authenticated %}
-    <p><a href="{% url "portfolio:create" %}" class="btn">+ Добавить проект</a></p>
-  {% else %}
-    <p><a href="{% url "accounts:login" %}">Войдите</a>, чтобы добавить свой проект.</p>
-  {% endif %}
-
-  <div class="card-grid">
+  <div id="project-cards-section">
+    <div class="card-grid">
     {% for project in page_obj %}
       <div class="card">
         {% if project.image %}
-          <img src="{{ project.image.url }}" alt="{{ project.title }}">
+          <img src="{{ project.image.url }}" alt="{{ project.title }}" loading="lazy" decoding="async">
         {% endif %}
         <p><span class="badge stage-{{ project.stage }}">{{ project.get_stage_display }}</span></p>
         <h2><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h2>
@@ -76,7 +89,8 @@
         <p>Пока нет ни одного проекта. Будьте первым!</p>
       {% endif %}
     {% endfor %}
-  </div>
+    </div>
 
-  {% include "includes/pagination.html" with filter_query=filter_query %}
+    {% include "includes/pagination.html" with filter_query=filter_query %}
+  </div>
 {% endblock %}

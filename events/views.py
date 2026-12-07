@@ -2,14 +2,116 @@ from datetime import timedelta
 from datetime import timezone as dt_timezone
 from urllib.parse import urlencode
 
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db.models import Count, Q
 from django.http import Http404, HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.formats import date_format
+from django.utils.text import Truncator
+from django.views.decorators.http import require_POST
 
 from core.roles import MANAGE_EVENTS
+from team_board.models import TeamPost
 
-from .models import Event
+from .models import Event, EventAttendance
+
+
+def _build_event_star_system(event_rows):
+    """Формирует данные для интерактивной звёздной системы афиши событий."""
+    constellation_counts = {}
+    stars = []
+    for ev in event_rows:
+        local_dt = timezone.localtime(ev.starts_at)
+        month_id = local_dt.strftime("%Y-%m")
+        month_name = date_format(local_dt, "F Y")
+        ev_tags = [{"id": month_id, "name": month_name, "prefix": ""}]
+        c_entry = constellation_counts.setdefault(
+            month_id, {"id": month_id, "name": month_name, "prefix": "", "count": 0}
+        )
+        c_entry["count"] += 1
+
+        has_teams = ev.team_posts_count > 0
+        if has_teams:
+            ev_tags.append({"id": "teams", "name": "Ищут команду", "prefix": "★ "})
+            t_entry = constellation_counts.setdefault(
+                "teams", {"id": "teams", "name": "Ищут команду", "prefix": "★ ", "count": 0}
+            )
+            t_entry["count"] += 1
+
+        meta_rows = [
+            {"label": "Когда:", "value": date_format(local_dt, "j E Y, H:i")},
+            {"label": "Где:", "value": ev.place},
+        ]
+        if ev.registration_url:
+            meta_rows.append({
+                "label": "Регистрация:",
+                "value": "Внешняя форма",
+                "url": ev.registration_url,
+            })
+
+        stars.append({
+            "id": ev.pk,
+            "title": ev.title,
+            "url": ev.get_absolute_url(),
+            "orbit": ev.event_type,
+            "orbit_label": ev.get_event_type_display(),
+            "badge_class": "badge-approved" if ev.event_type == Event.Type.COMPETITION else "badge-pending",
+            "highlight_pill": f"Ищут команду ({ev.team_posts_count})" if has_teams else "",
+            "date_short": date_format(local_dt, "d M"),
+            "ring": has_teams,
+            "moons": ev.attendees_count,
+            "weight": ev.attendees_count + ev.team_posts_count * 2,
+            "tooltip": f"{ev.title} · {date_format(local_dt, 'd.m H:i')} (пойдут: {ev.attendees_count})",
+            "subtitle": f"{date_format(local_dt, 'j E Y, H:i')} · {ev.place}",
+            "description": Truncator(ev.description).chars(160),
+            "tags": ev_tags,
+            "stats": [
+                {"label": "Пойдут", "value": ev.attendees_count},
+                {"label": "Команд", "value": ev.team_posts_count},
+                {"label": "Формат", "value": "Онлайн" if "онлайн" in ev.place.lower() else "Очно"},
+            ],
+            "meta_rows": meta_rows,
+            "cta_label": "Открыть событие →",
+        })
+
+    constellations = sorted(
+        constellation_counts.values(),
+        key=lambda item: (0 if item["id"] == "teams" else 1, -item["count"], item["id"]),
+    )[:12]
+    return {
+        "mode": "timeline_spiral",
+        "core_label": "АФИША",
+        "ring_label": "Ореол · сбор команд",
+        "moon_label": "Спутники · идут участники",
+        "orbits": [
+            {
+                "id": Event.Type.WORKSHOP,
+                "label": "Мастер-класс",
+                "roman": "I",
+                "tone": "mint",
+                "color": "#2ee6a6",
+                "glow": "rgba(46, 230, 166, 0.48)",
+                "factor": 0.42,
+                "speed": 0.052,
+            },
+            {
+                "id": Event.Type.COMPETITION,
+                "label": "Соревнование",
+                "roman": "II",
+                "tone": "gold",
+                "color": "#ffd858",
+                "glow": "rgba(255, 216, 88, 0.50)",
+                "factor": 0.78,
+                "speed": 0.030,
+            },
+        ],
+        "stars": stars,
+        "constellations": constellations,
+    }
 
 
 def event_list(request):
@@ -50,7 +152,21 @@ def event_list(request):
         except ValueError:
             month = ""
 
-    events = events.order_by("-starts_at" if show_past else "starts_at")
+    events = (
+        events.annotate(
+            attendees_count=Count("attendances", distinct=True),
+            team_posts_count=Count(
+                "team_posts",
+                filter=Q(
+                    team_posts__status=TeamPost.Status.APPROVED,
+                    team_posts__is_open=True,
+                ),
+                distinct=True,
+            ),
+        )
+        .order_by("-starts_at" if show_past else "starts_at")
+    )
+    star_system_data = _build_event_star_system(list(events[:48]))
     paginator = Paginator(events, 10)
     page_obj = paginator.get_page(request.GET.get("page"))
 
@@ -71,6 +187,7 @@ def event_list(request):
                     "past": "1" if show_past else "",
                 }
             ),
+            "star_system_data": star_system_data,
         },
     )
 
@@ -80,7 +197,48 @@ def event_detail(request, pk):
     event = get_object_or_404(Event, pk=pk)
     if not event.is_published and not request.user.has_perm(MANAGE_EVENTS):
         raise Http404
-    return render(request, "events/event_detail.html", {"event": event})
+
+    attendees_qs = event.attendances.select_related("user")
+    user_attending = (
+        request.user.is_authenticated
+        and attendees_qs.filter(user=request.user).exists()
+    )
+    event_posts = (
+        event.team_posts.filter(status=TeamPost.Status.APPROVED, is_open=True)
+        .select_related("author")
+    )
+    return render(
+        request,
+        "events/event_detail.html",
+        {
+            "event": event,
+            "attendees_count": attendees_qs.count(),
+            "attendees": attendees_qs[:24],
+            "user_attending": user_attending,
+            "event_posts": event_posts,
+        },
+    )
+
+
+@login_required
+@require_POST
+def event_attend_toggle(request, pk):
+    """Отметка «Пойду» на опубликованное будущее событие."""
+    event = get_object_or_404(Event, pk=pk, is_published=True)
+    if event.is_past:
+        messages.info(request, "Это событие уже прошло.")
+        return redirect(event)
+
+    attendance, created = EventAttendance.objects.get_or_create(
+        event=event,
+        user=request.user,
+    )
+    if created:
+        messages.success(request, f"Вы отметились: пойдёте на «{event.title}».")
+    else:
+        attendance.delete()
+        messages.info(request, "Отметка участия снята.")
+    return redirect(event)
 
 
 def ics_escape(text):

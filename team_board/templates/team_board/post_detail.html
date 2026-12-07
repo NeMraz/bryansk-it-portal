@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load markdown_extras %}
 
 {% block title %}{{ post.title }} · IT-Брянск{% endblock %}
 
@@ -28,9 +29,19 @@
     | {% if post.is_open %}<b>Набор открыт</b>{% else %}<b>Набор закрыт</b>{% endif %}
   </p>
   <p><b>Ищем:</b> {{ post.looking_for }}</p>
-  <div>{{ post.description|linebreaks }}</div>
+  {% if post.skills.exists %}
+    <p>
+      {% for s in post.skills.all %}
+        <a class="tag" href="{% url 'team_board:list' %}?skill={{ s.id }}">{{ s.name }}</a>
+      {% endfor %}
+    </p>
+  {% endif %}
+  <div class="card" style="margin:14px 0;">{{ post.description|markdown_safe }}</div>
   {% if post.project and post.project.status == 'approved' %}
     <p><b>Проект:</b> <a href="{{ post.project.get_absolute_url }}">{{ post.project.title }}</a></p>
+  {% endif %}
+  {% if post.event and post.event.is_published %}
+    <p><b>Мероприятие:</b> <a href="{{ post.event.get_absolute_url }}">{{ post.event.title }}</a></p>
   {% endif %}
   {% if user.is_authenticated and not is_owner and post.status == 'approved' %}
     <p><a href="{% url 'core:report' 'team_post' post.pk %}" class="btn-ghost btn-sm">Пожаловаться на объявление</a></p>

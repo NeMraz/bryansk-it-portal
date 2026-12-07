@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Чаты команд · IT-Брянск{% endblock %}
+
+{% block content %}
+  <div class="section-head">
+    <div>
+      <span class="section-head-kicker">КОМАНДНАЯ РАБОТА // СООБЩЕНИЯ</span>
+      <h1>Чаты команд</h1>
+    </div>
+    <a href="{% url 'portfolio:my' %}" class="btn-outline btn-sm">Мои проекты</a>
+  </div>
+
+  <div class="status">
+    <p>Здесь собраны закрытые чаты всех опубликованных проектов, где вы автор или участник команды.</p>
+  </div>
+
+  <div class="chat-directory">
+    {% for room in rooms %}
+      <a href="{% url 'portfolio:chat' room.pk %}" class="chat-directory-card">
+        <div class="chat-room-avatar" aria-hidden="true">{{ room.title|slice:":1"|upper }}</div>
+        <div class="chat-directory-body">
+          <div class="chat-directory-top">
+            <h3>{{ room.title }}</h3>
+            <span class="badge{% if room.author_id == user.id %} badge-approved{% endif %}">
+              {% if room.author_id == user.id %}Автор{% else %}Участник{% endif %}
+            </span>
+          </div>
+          {% if room.last_message %}
+            <p class="chat-directory-preview">
+              <b>{{ room.last_message.author.username }}:</b>
+              {{ room.last_message.text|truncatechars:90 }}
+            </p>
+            <p class="meta">{{ room.last_message.created_at|date:"d.m.Y H:i" }}</p>
+          {% else %}
+            <p class="meta">Сообщений пока нет — начните диалог первым.</p>
+          {% endif %}
+        </div>
+        <span class="btn btn-sm">Открыть →</span>
+      </a>
+    {% empty %}
+      <div class="empty">
+        <p>У вас пока нет доступных командных чатов.</p>
+        <p class="meta">Чат появляется после публикации вашего проекта или принятия в команду другого проекта.</p>
+        <p class="btn-group" style="justify-content:center; margin-top:16px;">
+          <a href="{% url 'portfolio:my' %}" class="btn btn-sm">Мои проекты</a>
+          <a href="{% url 'team_board:list' %}" class="btn-outline btn-sm">Найти команду</a>
+        </p>
+      </div>
+    {% endfor %}
+  </div>
+{% endblock %}

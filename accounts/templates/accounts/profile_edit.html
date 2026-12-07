@@ -36,7 +36,17 @@
             {{ form.avatar }}
             {{ form.avatar.errors }}
         </div>
-        <button type="submit" class="btn">Сохранить</button>
+        <div class="form-group">
+            <label class="checkbox-label">
+                {{ form.allow_comments }}
+                {{ form.allow_comments.label }}
+            </label>
+            {{ form.allow_comments.errors }}
+        </div>
+        <div class="btn-group">
+            <button type="submit" class="btn">Сохранить</button>
+            <a href="{% url 'accounts:password_change' %}" class="btn-outline">Сменить пароль</a>
+        </div>
     </form>
 </section>
 {% endblock %}

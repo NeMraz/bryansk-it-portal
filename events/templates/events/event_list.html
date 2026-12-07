@@ -5,13 +5,22 @@
 {% block content %}
   <h1>Афиша: мастер-классы и соревнования</h1>
 
-  <p class="meta">
-    {% if show_past %}
-      <a href="?">Предстоящие</a> | <b>Прошедшие</b>
-    {% else %}
-      <b>Предстоящие</b> | <a href="?past=1">Прошедшие</a>
+  <div class="psys-topbar">
+    <p class="meta" style="margin:0;">
+      {% if show_past %}
+        <a href="?">Предстоящие</a> | <b>Прошедшие</b>
+      {% else %}
+        <b>Предстоящие</b> | <a href="?past=1">Прошедшие</a>
+      {% endif %}
+    </p>
+    {% if star_system_data.stars %}
+      <div class="psys-view-switch" role="group" aria-label="Режим отображения афиши">
+        <button type="button" class="psys-pill is-active" data-psys-view="both" data-psys-target="event-star-system">Космос + список</button>
+        <button type="button" class="psys-pill" data-psys-view="cosmos" data-psys-target="event-star-system">Только система</button>
+        <button type="button" class="psys-pill" data-psys-view="cards" data-psys-target="event-star-system">Только карточки</button>
+      </div>
     {% endif %}
-  </p>
+  </div>
 
   <form method="get">
     <select name="type">
@@ -39,24 +48,31 @@
     {% endif %}
   </form>
 
-  <div class="card-grid">
-    {% for event in page_obj %}
-      <div class="card">
-        <p><span class="badge badge-approved">{{ event.get_event_type_display }}</span></p>
-        <h2><a href="{{ event.get_absolute_url }}">{{ event.title }}</a></h2>
-        <p class="meta">{{ event.starts_at|date:"j E Y, H:i" }} · {{ event.place }}</p>
-        <p>{{ event.description|truncatechars:150 }}</p>
-      </div>
-    {% empty %}
-      {% if event_type or month %}
-        <p class="empty">По этим фильтрам ничего не найдено.</p>
-      {% elif show_past %}
-        <p class="empty">Прошедших событий пока нет.</p>
-      {% else %}
-        <p class="empty">Ближайших событий пока нет. Загляните позже!</p>
-      {% endif %}
-    {% endfor %}
-  </div>
+  {% include "includes/star_system.html" with ss_data=star_system_data ss_script_id="event-star-system-data" ss_section_id="event-star-system" ss_canvas_id="event-star-canvas" ss_cards_target="event-cards-section" ss_storage_key="psys_view_events" ss_eyebrow="CHRONOS SPIRAL // СПИРАЛЬ ВРЕМЕНИ" ss_title="Звёздная система афиши" ss_constellation_label="События по месяцам и набору:" ss_all_label="Все события" ss_pause_label="Пауза спирали" ss_play_label="Запустить спираль" %}
 
-  {% include "includes/pagination.html" with filter_query=filter_query %}
+  <div id="event-cards-section">
+    <div class="card-grid">
+      {% for event in page_obj %}
+        <div class="card">
+          <p><span class="badge badge-approved">{{ event.get_event_type_display }}</span></p>
+          <h2><a href="{{ event.get_absolute_url }}">{{ event.title }}</a></h2>
+          <p class="meta">{{ event.starts_at|date:"j E Y, H:i" }} · {{ event.place }}</p>
+          <p>{{ event.description|truncatechars:150 }}</p>
+          <p class="meta" style="margin-top:auto;">
+            Пойдут: <b>{{ event.attendees_count }}</b> · Ищут команду: <b>{{ event.team_posts_count }}</b>
+          </p>
+        </div>
+      {% empty %}
+        {% if event_type or month %}
+          <p class="empty">По этим фильтрам ничего не найдено.</p>
+        {% elif show_past %}
+          <p class="empty">Прошедших событий пока нет.</p>
+        {% else %}
+          <p class="empty">Ближайших событий пока нет. Загляните позже!</p>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    {% include "includes/pagination.html" with filter_query=filter_query %}
+  </div>
 {% endblock %}

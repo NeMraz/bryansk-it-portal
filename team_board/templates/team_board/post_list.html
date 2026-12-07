@@ -11,31 +11,80 @@
     <p><a href="{% url "accounts:login" %}">Войдите</a>, чтобы разместить объявление или откликнуться.</p>
   {% endif %}
 
-  <p class="meta">
-    {% if show_closed %}
-      Показаны все объявления. <a href="?">Только с открытым набором</a>
-    {% else %}
-      Показаны объявления с открытым набором. <a href="?closed=1">Показать и закрытые</a>
+  <form method="get">
+    <select name="event">
+      <option value="">Все мероприятия</option>
+      {% for ev in events %}
+        <option value="{{ ev.id }}" {% if ev.id == selected_event %}selected{% endif %}>{{ ev.title }}</option>
+      {% endfor %}
+    </select>
+    <select name="skill">
+      <option value="">Все навыки</option>
+      {% for s in skills %}
+        <option value="{{ s.id }}" {% if s.id == selected_skill %}selected{% endif %}>{{ s.name }}</option>
+      {% endfor %}
+    </select>
+    {% if user.is_authenticated %}
+      <label class="checkbox-label" style="padding:8px 4px;">
+        <input type="checkbox" name="match" value="1" {% if match_mine %}checked{% endif %}>
+        Подходят под мои навыки
+      </label>
     {% endif %}
-  </p>
+    {% if show_closed %}<input type="hidden" name="closed" value="1">{% endif %}
+    <button type="submit" class="btn btn-sm">Фильтр</button>
+    {% if selected_event or selected_skill or match_mine %}
+      <a href="?{% if show_closed %}closed=1{% endif %}" class="btn-ghost btn-sm">Сбросить</a>
+    {% endif %}
+  </form>
 
-  <div class="card-grid">
-    {% for post in page_obj %}
-      <div class="card">
-        <h2><a href="{{ post.get_absolute_url }}">{{ post.title }}</a></h2>
-        <p><b>Ищем:</b> {{ post.looking_for }}</p>
-        <p>{{ post.description|truncatechars:150 }}</p>
-        <p class="meta">
-          Автор:
-          <a href="{% url "accounts:profile" post.author.id %}">{{ post.author.username }}</a>
-          | {{ post.created_at|date:"d.m.Y" }}
-          | {% if post.is_open %}<span class="badge badge-approved">Набор открыт</span>{% else %}<span class="badge badge-rejected">Набор закрыт</span>{% endif %}
-        </p>
+  <div class="psys-topbar">
+    <p class="meta" style="margin:0;">
+      {% if show_closed %}
+        Показаны все объявления. <a href="?{% if selected_event %}event={{ selected_event }}{% endif %}{% if selected_skill %}&amp;skill={{ selected_skill }}{% endif %}{% if match_mine %}&amp;match=1{% endif %}">Только с открытым набором</a>
+      {% else %}
+        Показаны объявления с открытым набором. <a href="?closed=1{% if selected_event %}&amp;event={{ selected_event }}{% endif %}{% if selected_skill %}&amp;skill={{ selected_skill }}{% endif %}{% if match_mine %}&amp;match=1{% endif %}">Показать и закрытые</a>
+      {% endif %}
+    </p>
+    {% if star_system_data.stars %}
+      <div class="psys-view-switch" role="group" aria-label="Режим отображения объявлений">
+        <button type="button" class="psys-pill is-active" data-psys-view="both" data-psys-target="team-star-system">Космос + список</button>
+        <button type="button" class="psys-pill" data-psys-view="cosmos" data-psys-target="team-star-system">Только система</button>
+        <button type="button" class="psys-pill" data-psys-view="cards" data-psys-target="team-star-system">Только карточки</button>
       </div>
-    {% empty %}
-      <p class="empty">Пока нет объявлений. Разместите первое!</p>
-    {% endfor %}
+    {% endif %}
   </div>
 
-  {% include "includes/pagination.html" with filter_query=show_closed|yesno:"closed=1," %}
+  {% include "includes/star_system.html" with ss_data=star_system_data ss_script_id="team-star-system-data" ss_section_id="team-star-system" ss_canvas_id="team-star-canvas" ss_cards_target="team-cards-section" ss_storage_key="psys_view_teams" ss_eyebrow="CREW RADAR // АТЛАС СОЗВЕЗДИЙ" ss_title="Звёздная система команд" ss_constellation_label="Навыки:" ss_all_label="Все сектора" ss_pause_label="Пауза маяков" ss_play_label="Запустить маяки" %}
+
+  <div id="team-cards-section">
+    <div class="card-grid">
+      {% for post in page_obj %}
+        <div class="card">
+          <h2><a href="{{ post.get_absolute_url }}">{{ post.title }}</a></h2>
+          {% if post.event and post.event.is_published %}
+            <p><span class="badge badge-approved">{{ post.event.title|truncatechars:36 }}</span></p>
+          {% endif %}
+          <p><b>Ищем:</b> {{ post.looking_for }}</p>
+          {% if post.skills.exists %}
+            <p>
+              {% for s in post.skills.all %}
+                <span class="badge">{{ s.name }}</span>
+              {% endfor %}
+            </p>
+          {% endif %}
+          <p>{{ post.description|truncatechars:150 }}</p>
+          <p class="meta">
+            Автор:
+            <a href="{% url "accounts:profile" post.author.id %}">{{ post.author.username }}</a>
+            | {{ post.created_at|date:"d.m.Y" }}
+            | {% if post.is_open %}<span class="badge badge-approved">Набор открыт</span>{% else %}<span class="badge badge-rejected">Набор закрыт</span>{% endif %}
+          </p>
+        </div>
+      {% empty %}
+        <p class="empty">Пока нет объявлений. Разместите первое!</p>
+      {% endfor %}
+    </div>
+
+    {% include "includes/pagination.html" with filter_query=filter_query %}
+  </div>
 {% endblock %}

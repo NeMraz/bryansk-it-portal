@@ -190,3 +190,88 @@ class CalendarFileTests(TestCase):
         response = self.client.get(reverse("events:ics", args=[event.pk]))
 
         self.assertEqual(response.status_code, 200)
+
+
+class EventAttendanceAndTeamsTests(TestCase):
+    def test_attendance_toggle_and_event_team_filter(self):
+        from team_board.models import TeamPost
+
+        user = make_user("attendee")
+        other = make_user("team_leader")
+        event = make_event(days=7, title="Брянский хакатон")
+        other_event = make_event(days=14, title="Другой хакатон")
+        past_event = make_event(days=-3, title="Прошедший хакатон")
+
+        TeamPost.objects.create(
+            title="Ищем фронтендера на хакатон",
+            looking_for="JS/CSS",
+            description="Собираем команду.",
+            author=other,
+            event=event,
+            status=TeamPost.Status.APPROVED,
+        )
+        TeamPost.objects.create(
+            title="Ищем бэкендера на другой",
+            looking_for="Python",
+            description="На другой хакатон.",
+            author=other,
+            event=other_event,
+            status=TeamPost.Status.APPROVED,
+        )
+
+        attend_url = reverse("events:attend", args=[event.pk])
+        self.assertEqual(self.client.post(attend_url).status_code, 302)
+        self.assertEqual(event.attendances.count(), 0)
+
+        self.client.force_login(user)
+        self.client.post(attend_url)
+        self.assertEqual(event.attendances.count(), 1)
+
+        detail = self.client.get(event.get_absolute_url())
+        self.assertContains(detail, user.username)
+        self.assertContains(detail, "Ищем фронтендера на хакатон")
+        self.assertNotContains(detail, "Ищем бэкендера на другой")
+
+        # Повторное нажатие снимает отметку
+        self.client.post(attend_url)
+        self.assertEqual(event.attendances.count(), 0)
+
+        # Прошедшее событие не принимает отметки
+        self.client.post(reverse("events:attend", args=[past_event.pk]))
+        self.assertEqual(past_event.attendances.count(), 0)
+
+        # Фильтр в разделе Команды по мероприятию
+        filtered = self.client.get(reverse("team_board:list"), {"event": event.pk})
+        self.assertContains(filtered, "Ищем фронтендера на хакатон")
+        self.assertNotContains(filtered, "Ищем бэкендера на другой")
+
+    def test_event_list_renders_star_system_payload(self):
+        from team_board.models import TeamPost
+
+        author = make_user("event_star_author")
+        ev = make_event(
+            days=6,
+            title="Брянский хакатон",
+            event_type=Event.Type.COMPETITION,
+        )
+        TeamPost.objects.create(
+            title="Нужен дизайн на хакатон",
+            looking_for="UI/UX",
+            description="Ищем дизайнера.",
+            author=author,
+            event=ev,
+            status=TeamPost.Status.APPROVED,
+        )
+        hidden = make_event(days=7, title="Черновик события", is_published=False)
+
+        resp = self.client.get(reverse("events:list"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'id="event-star-canvas"')
+        self.assertContains(resp, "Звёздная система афиши")
+        payload = resp.context["star_system_data"]
+        titles = [s["title"] for s in payload["stars"]]
+        self.assertIn("Брянский хакатон", titles)
+        self.assertNotIn(hidden.title, titles)
+        star = next(s for s in payload["stars"] if s["id"] == ev.pk)
+        self.assertTrue(star["ring"])
+        self.assertEqual(star["orbit"], Event.Type.COMPETITION)

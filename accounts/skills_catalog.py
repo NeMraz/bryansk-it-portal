@@ -18,6 +18,14 @@ SKILLS = [
     ('other', 'Тексты и документация'),
 ]
 
+TAG_SKILL_ALIASES = {
+    'web': {'html и css', 'javascript', 'django', 'php', 'дизайн интерфейсов'},
+    'боты': {'telegram-боты', 'python'},
+    'игры': {'pygame', 'unity', 'c#'},
+    'iot': {'arduino', 'esp32', 'raspberry pi', 'электроника и пайка'},
+    'робототехника': {'робототехника', 'arduino', '3d-печать', '3d-моделирование'},
+}
+
 
 def load_skills(sender, **kwargs):
     """Добавляет в базу навыки из списка, если их там ещё нет."""

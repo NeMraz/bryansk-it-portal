@@ -3,32 +3,117 @@ import os
 from django.contrib.auth import get_user_model
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count
+from django.core.paginator import Paginator
+from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from accounts.models import Profile, Skill, UserSkill
+from accounts.skills_catalog import TAG_SKILL_ALIASES
+from core.decorators import moderator_required
+from core.roles import MENTOR_GROUP
 from events.models import Event
-from portfolio.models import Project
-from portfolio.views import moderator_required
+from portfolio.models import Project, ProjectMember, ProjectUpdate, Tag
 from team_board.models import TeamPost
 
 from .forms import ReportForm
 from .models import Report
 from .models import AuditLog
 from .reports import chat_context, describe, find_reportable, get_target
+from .search import KIND_LABELS, search_all
 from .throttle import too_many
 
 
+def build_skill_graph():
+    """Собирает граф связей: категория -> навык -> одобренные проекты -> участники/наставники."""
+    skills = list(Skill.objects.all())
+    user_skills = list(
+        UserSkill.objects.select_related("user", "skill").order_by("user__username")
+    )
+    mentor_ids = set(
+        get_user_model()
+        .objects.filter(groups__name=MENTOR_GROUP)
+        .values_list("id", flat=True)
+    )
+
+    approved_projects = list(
+        Project.objects.filter(status=Project.Status.APPROVED)
+        .select_related("author")
+        .prefetch_related("tags")
+        .order_by("-created_at")
+    )
+    accepted_members = list(
+        ProjectMember.objects.filter(
+            status=ProjectMember.Status.ACCEPTED,
+            project__status=Project.Status.APPROVED,
+        ).values_list("project_id", "user_id")
+    )
+    project_user_ids = {p.pk: {p.author_id} for p in approved_projects}
+    for proj_id, uid in accepted_members:
+        project_user_ids.setdefault(proj_id, set()).add(uid)
+
+    users_by_skill = {}
+    skills_by_user = {}
+    for us in user_skills:
+        users_by_skill.setdefault(us.skill_id, []).append({
+            "id": us.user_id,
+            "username": us.user.username,
+            "url": reverse("accounts:profile", args=[us.user_id]),
+            "level": us.level,
+            "level_label": us.get_level_display(),
+            "is_mentor": us.user_id in mentor_ids,
+        })
+        skills_by_user.setdefault(us.user_id, set()).add(us.skill_id)
+
+    categories = [
+        {"id": code, "label": label} for code, label in Skill.Category.choices
+    ]
+    skill_nodes = []
+    for skill in skills:
+        skill_lower = skill.name.lower()
+        matched_projects = []
+        for proj in approved_projects:
+            tag_names = {t.name.lower() for t in proj.tags.all()}
+            tag_match = skill_lower in tag_names or any(
+                skill_lower in TAG_SKILL_ALIASES.get(tn, set()) for tn in tag_names
+            )
+            member_match = any(
+                skill.pk in skills_by_user.get(uid, set())
+                for uid in project_user_ids.get(proj.pk, set())
+            )
+            if tag_match or member_match:
+                matched_projects.append({
+                    "id": proj.pk,
+                    "title": proj.title,
+                    "url": proj.get_absolute_url(),
+                    "stage": proj.stage,
+                    "stage_label": proj.get_stage_display(),
+                })
+
+        skill_nodes.append({
+            "id": skill.pk,
+            "name": skill.name,
+            "category": skill.category,
+            "category_label": skill.get_category_display(),
+            "projects": matched_projects[:6],
+            "users": users_by_skill.get(skill.pk, [])[:8],
+        })
+
+    return {"categories": categories, "skills": skill_nodes}
+
+
 def home(request):
-    """Главная страница: свежее из всех разделов сайта."""
+    """Главная страница: свежее из всех разделов сайта, теги и граф навыков."""
     User = get_user_model()
 
     projects = (
         Project.objects.filter(status=Project.Status.APPROVED)
         .select_related("author")
-        .annotate(votes_count=Count("votes"))
+        .prefetch_related("tags")
+        .annotate(votes_count=Count("votes", distinct=True))
         .order_by("-created_at")[:6]
     )
 
@@ -43,10 +128,31 @@ def home(request):
     )
     posts = open_posts.select_related("author")[:4]
 
+    tags = (
+        Tag.objects.annotate(
+            projects_count=Count(
+                "projects",
+                filter=Q(projects__status=Project.Status.APPROVED),
+                distinct=True,
+            )
+        )
+        .filter(projects_count__gt=0)
+        .order_by("-projects_count", "name")[:8]
+    )
+
+    skills_by_cat = {}
+    for skill in Skill.objects.all():
+        skills_by_cat.setdefault(skill.get_category_display(), []).append(skill.name)
+    skill_groups = [
+        {"category": category, "items": names, "total": len(names)}
+        for category, names in skills_by_cat.items()
+    ]
+
     stats = {
         "projects": Project.objects.filter(status=Project.Status.APPROVED).count(),
         "users": User.objects.count(),
         "open_posts": open_posts.count(),
+        "skills": Skill.objects.count(),
     }
 
     return render(
@@ -56,6 +162,9 @@ def home(request):
             "projects": projects,
             "events": events,
             "posts": posts,
+            "tags": tags,
+            "skill_groups": skill_groups,
+            "skill_graph": build_skill_graph(),
             "stats": stats,
         },
     )
@@ -65,12 +174,212 @@ def about(request):
     return render(request, "core/about.html", {"title": "О проекте"})
 
 
+def schools_atlas(request):
+    """Атлас школ и образовательных площадок Брянской области с рейтингом активности."""
+    city_filter = request.GET.get("city", "").strip()[:80]
+    q = request.GET.get("q", "").strip()[:80]
+
+    profiles = (
+        Profile.objects.select_related("user")
+        .filter(user__is_active=True)
+        .exclude(school="")
+    )
+
+    User = get_user_model()
+    mentor_ids = set(
+        User.objects.filter(groups__name=MENTOR_GROUP).values_list("id", flat=True)
+    )
+
+    schools_map = {}
+    user_to_school = {}
+    all_cities = set()
+
+    for prof in profiles:
+        display_name = " ".join(prof.school.split())
+        if not display_name:
+            continue
+        key = display_name.lower()
+        city_name = " ".join(prof.city.split())
+        if city_name:
+            all_cities.add(city_name)
+
+        bucket = schools_map.get(key)
+        if bucket is None:
+            bucket = {
+                "name": display_name,
+                "user_ids": [],
+                "cities": set(),
+                "mentors": 0,
+                "skill_counts": {},
+                "projects": [],
+                "votes": 0,
+                "devlogs": 0,
+            }
+            schools_map[key] = bucket
+
+        bucket["user_ids"].append(prof.user_id)
+        if city_name:
+            bucket["cities"].add(city_name)
+        if prof.user_id in mentor_ids:
+            bucket["mentors"] += 1
+        user_to_school[prof.user_id] = bucket
+
+    all_user_ids = list(user_to_school.keys())
+    if all_user_ids:
+        for us in UserSkill.objects.filter(user_id__in=all_user_ids).select_related("skill"):
+            bucket = user_to_school.get(us.user_id)
+            if bucket is not None:
+                sc = bucket["skill_counts"]
+                sc[us.skill.name] = sc.get(us.skill.name, 0) + 1
+
+        approved_projects = (
+            Project.objects.filter(
+                status=Project.Status.APPROVED,
+                author_id__in=all_user_ids,
+            )
+            .annotate(
+                votes_count=Count("votes", distinct=True),
+                updates_count=Count("updates", distinct=True),
+            )
+            .order_by("-votes_count", "-created_at")
+        )
+        for proj in approved_projects:
+            bucket = user_to_school.get(proj.author_id)
+            if bucket is not None:
+                bucket["projects"].append(proj)
+                bucket["votes"] += proj.votes_count
+                bucket["devlogs"] += proj.updates_count
+
+    centers = []
+    q_low = q.lower()
+    city_low = city_filter.lower()
+    for bucket in schools_map.values():
+        cities_sorted = sorted(bucket["cities"])
+        if city_low and all(c.lower() != city_low for c in cities_sorted):
+            continue
+        top_skills = [
+            name
+            for name, _ in sorted(
+                bucket["skill_counts"].items(),
+                key=lambda item: (-item[1], item[0].lower()),
+            )[:5]
+        ]
+        if q_low:
+            haystack = " ".join(
+                [bucket["name"], *cities_sorted, *top_skills]
+            ).lower()
+            if q_low not in haystack:
+                continue
+
+        participants = len(bucket["user_ids"])
+        projects_count = len(bucket["projects"])
+        score = (
+            projects_count * 10
+            + participants * 4
+            + bucket["votes"] * 2
+            + bucket["devlogs"] * 3
+            + bucket["mentors"] * 5
+        )
+        centers.append({
+            "name": bucket["name"],
+            "cities": cities_sorted,
+            "city_label": ", ".join(cities_sorted) if cities_sorted else "Брянская обл.",
+            "participants": participants,
+            "mentors": bucket["mentors"],
+            "projects_count": projects_count,
+            "top_projects": bucket["projects"][:3],
+            "votes": bucket["votes"],
+            "devlogs": bucket["devlogs"],
+            "top_skills": top_skills,
+            "score": score,
+        })
+
+    centers.sort(
+        key=lambda item: (-item["score"], -item["projects_count"], -item["participants"], item["name"].lower())
+    )
+    for idx, center in enumerate(centers, start=1):
+        center["rank"] = idx
+
+    max_score = max((c["score"] for c in centers), default=1) or 1
+    top_chart = [
+        {
+            "rank": c["rank"],
+            "name": c["name"],
+            "city_label": c["city_label"],
+            "score": c["score"],
+            "percent": max(8, round(c["score"] / max_score * 100)),
+            "projects_count": c["projects_count"],
+            "participants": c["participants"],
+        }
+        for c in centers[:8]
+    ]
+
+    summary = {
+        "centers": len(centers),
+        "participants": sum(c["participants"] for c in centers),
+        "projects": sum(c["projects_count"] for c in centers),
+        "cities": len(all_cities),
+    }
+
+    return render(
+        request,
+        "core/schools.html",
+        {
+            "centers": centers,
+            "top_chart": top_chart,
+            "cities": sorted(all_cities),
+            "city_filter": city_filter,
+            "q": q,
+            "summary": summary,
+        },
+    )
+
+
+def search(request):
+    """Единый быстрый поиск (FTS5) по всему порталу."""
+    q = request.GET.get("q", "").strip()[:100]
+    kind = request.GET.get("kind", "")
+    if kind not in KIND_LABELS:
+        kind = ""
+
+    results = search_all(q, kind=kind) if q else []
+    kind_choices = [
+        ("", "Всё"),
+        ("project", "Проекты"),
+        ("team_post", "Команды"),
+        ("event", "События"),
+        ("user", "Участники"),
+        ("skill", "Навыки"),
+    ]
+    return render(
+        request,
+        "core/search.html",
+        {
+            "q": q,
+            "kind": kind,
+            "kind_choices": kind_choices,
+            "results": results,
+        },
+    )
+
+
 @login_required
 def notification_list(request):
-    """Показывает последние уведомления и отмечает их прочитанными."""
-    items = list(request.user.notifications.all()[:50])
-    request.user.notifications.filter(is_read=False).update(is_read=True)
-    return render(request, "core/notifications.html", {"items": items})
+    """Показывает уведомления с пагинацией, выделяет новые и отмечает прочитанными."""
+    qs = request.user.notifications.all()
+    unread_ids = set(qs.filter(is_read=False).values_list("pk", flat=True))
+    paginator = Paginator(qs, 20)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    items = list(page_obj.object_list)
+    for item in items:
+        item.just_read = item.pk in unread_ids
+    if unread_ids:
+        request.user.notifications.filter(pk__in=unread_ids).update(is_read=True)
+    return render(
+        request,
+        "core/notifications.html",
+        {"items": items, "page_obj": page_obj, "unread_on_visit": len(unread_ids)},
+    )
 
 
 @login_required
@@ -170,12 +479,13 @@ def report_handle(request, pk):
 
     if action == 'delete' and report.kind in DELETABLE_KINDS:
         target = get_target(report)
-        if report.kind == 'chat_message':
+        if target is not None:
+            if report.kind == 'chat_message':
                 target.soft_delete(request.user)
                 AuditLog.objects.create(
                     actor=request.user, action='chat_message_removed', target=target.author.username
                 )
-        else:
+            else:
                 target.delete()
         Report.objects.filter(
             kind=report.kind,
@@ -186,7 +496,10 @@ def report_handle(request, pk):
             handled_by=request.user,
             handled_at=now,
         )
-        messages.success(request, "Материал удалён, жалобы закрыты.")
+        messages.success(
+            request,
+            "Материал удалён, жалобы закрыты." if target is not None else "Материал уже был удалён, жалобы закрыты.",
+        )
     elif action in ("resolve", "dismiss"):
         report.status = (
             Report.Status.RESOLVED

@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Канбан: {{ project.title }} · IT-Брянск{% endblock %}
+
+{% block content %}
+  <div class="board-head">
+    <div>
+      <span class="mono-kicker">ORBITAL BOARD // ЗАДАЧИ КОМАНДЫ</span>
+      <h1>{{ project.title }}</h1>
+      <p class="meta">
+        Выполнено: <b id="board-progress-text">{{ counts.done }} из {{ total_tasks }} ({{ done_percent }}%)</b>
+      </p>
+    </div>
+    <div class="btn-group">
+      <a href="{{ project.get_absolute_url }}#devlog" class="btn-outline btn-sm">К проекту и девлогу</a>
+      <a href="{% url 'portfolio:chat' project.pk %}" class="btn btn-sm">💬 Чат команды</a>
+      {% if user == project.author %}
+        <a href="{% url 'portfolio:team' project.pk %}" class="btn-outline btn-sm">Команда</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="board-progress-bar" aria-hidden="true">
+    <div class="board-progress-fill" id="board-progress-fill" style="width: {{ done_percent }}%;"></div>
+  </div>
+
+  <details class="board-add-box" open>
+    <summary class="btn btn-sm">+ Новая задача</summary>
+    <form method="post" class="board-add-form">
+      {% csrf_token %}
+      <div class="board-add-grid">
+        <div>
+          <label for="task-title">Название задачи</label>
+          <input id="task-title" type="text" name="title" maxlength="120" required
+                 placeholder="Например: подключить датчик температуры">
+        </div>
+        <div>
+          <label for="task-assignee">Исполнитель</label>
+          <select id="task-assignee" name="assignee">
+            <option value="">Не назначен</option>
+            {% for u in participants %}
+              <option value="{{ u.pk }}">{{ u.username }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="task-priority">Приоритет</label>
+          <select id="task-priority" name="priority">
+            <option value="normal">Обычный</option>
+            <option value="high">Срочно</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label for="task-details">Подробности (необязательно)</label>
+        <textarea id="task-details" name="details" rows="2" maxlength="600"
+                  placeholder="Детали реализации — попадут в чекпоинт девлога при публикации"></textarea>
+      </div>
+      <button type="submit" class="btn btn-sm" style="margin-top:10px;">Добавить задачу</button>
+    </form>
+  </details>
+
+  <div class="board-columns" id="kanban-board" data-project-id="{{ project.pk }}">
+    {% for col in columns %}
+      <section class="board-col board-col-{{ col.tone }}" data-col="{{ col.id }}" aria-label="Колонка {{ col.label }}">
+        <header class="board-col-head">
+          <div>
+            <span class="board-col-roman">{{ col.roman }}</span>
+            <h2>{{ col.label }}</h2>
+          </div>
+          <span class="board-col-count" data-col-count="{{ col.id }}">{{ col.tasks|length }}</span>
+        </header>
+
+        <div class="board-dropzone" data-dropzone="{{ col.id }}">
+          {% for task in col.tasks %}
+            <article class="board-card{% if task.priority == 'high' %} is-high{% endif %}"
+                     draggable="true"
+                     data-task-id="{{ task.pk }}"
+                     data-move-url="{% url 'portfolio:board_move' project.pk task.pk %}">
+              <div class="board-card-top">
+                {% if task.priority == "high" %}
+                  <span class="badge badge-rejected">Срочно</span>
+                {% else %}
+                  <span class="badge">Обычная</span>
+                {% endif %}
+                {% if task.assignee %}
+                  <a href="{% url 'accounts:profile' task.assignee.pk %}" class="board-assignee">@{{ task.assignee.username }}</a>
+                {% endif %}
+              </div>
+
+              <h3 class="board-card-title">{{ task.title }}</h3>
+              {% if task.details %}
+                <p class="board-card-desc">{{ task.details }}</p>
+              {% endif %}
+
+              <div class="board-card-meta meta">
+                От {{ task.author.username }} · {{ task.updated_at|date:"d.m H:i" }}
+              </div>
+
+              <div class="board-card-actions">
+                <form method="post" action="{% url 'portfolio:board_move' project.pk task.pk %}" class="inline-form board-move-form">
+                  {% csrf_token %}
+                  {% if col.id != "todo" %}
+                    <button type="submit" name="column" value="todo" class="btn-outline btn-small" title="В очередь">← Очередь</button>
+                  {% endif %}
+                  {% if col.id != "doing" %}
+                    <button type="submit" name="column" value="doing" class="btn-outline btn-small" title="В работу">В работу</button>
+                  {% endif %}
+                  {% if col.id != "done" %}
+                    <button type="submit" name="column" value="done" class="btn-outline btn-small" title="Готово">Готово →</button>
+                  {% endif %}
+                </form>
+
+                {% if col.id == "done" %}
+                  {% if task.devlog_entry %}
+                    <a href="{{ project.get_absolute_url }}#devlog" class="badge badge-approved">✓ В девлоге</a>
+                  {% else %}
+                    <form method="post" action="{% url 'portfolio:board_to_devlog' project.pk task.pk %}" class="inline-form">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-small">🚀 В девлог</button>
+                    </form>
+                  {% endif %}
+                {% endif %}
+
+                {% if user == project.author or user == task.author or can_moderate %}
+                  <form method="post" action="{% url 'portfolio:board_delete' project.pk task.pk %}" class="inline-form"
+                        onsubmit="return confirm('Удалить задачу?');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn-ghost btn-small">Удалить</button>
+                  </form>
+                {% endif %}
+              </div>
+            </article>
+          {% empty %}
+            <p class="meta board-empty">Пока нет задач.</p>
+          {% endfor %}
+        </div>
+      </section>
+    {% endfor %}
+  </div>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'js/board.js' %}?v=1" defer></script>
+{% endblock %}

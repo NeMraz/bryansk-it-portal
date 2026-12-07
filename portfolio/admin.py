@@ -1,8 +1,6 @@
 from django.contrib import admin
 
-from .models import Comment, Favorite, Project, Tag, Vote
-from .models import ProjectMember
-from .models import ChatMessage, TeamRole
+from .models import BoardTask, ChatMessage, Comment, Favorite, MentorReview, Project, ProjectMember, ProjectUpdate, Tag, TeamRole, Vote
 
 @admin.register(Tag)
 class TagAdmin(admin.ModelAdmin):
@@ -47,3 +45,22 @@ class TeamRoleAdmin(admin.ModelAdmin):
 class ChatMessageAdmin(admin.ModelAdmin):
     list_display = ('project', 'author', 'created_at', 'deleted_at')
     list_filter = ('project',)
+
+
+@admin.register(ProjectUpdate)
+class ProjectUpdateAdmin(admin.ModelAdmin):
+    list_display = ("title", "project", "author", "created_at")
+    search_fields = ("title", "body")
+
+
+@admin.register(MentorReview)
+class MentorReviewAdmin(admin.ModelAdmin):
+    list_display = ("project", "author", "summary", "updated_at")
+    search_fields = ("summary", "strengths", "recommendations")
+
+
+@admin.register(BoardTask)
+class BoardTaskAdmin(admin.ModelAdmin):
+    list_display = ("title", "project", "column", "priority", "assignee", "updated_at")
+    list_filter = ("column", "priority")
+    search_fields = ("title", "details")

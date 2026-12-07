@@ -1,89 +1,265 @@
 (function () {
-  /* ---------- Переключатель темы оформления ---------- */
-
+  /* ---------- Тема оформления ---------- */
   var html = document.documentElement;
-  var themeButton = document.querySelector(".theme-toggle");
-  var storedTheme = localStorage.getItem("theme");
-  var prefersDark = window.matchMedia &&
-    window.matchMedia("(prefers-color-scheme: dark)").matches;
-
-  // Определяем стартовую тему: из localStorage, затем из системных настроек,
-  // иначе — светлая.
-  function resolveTheme() {
-    if (storedTheme === "dark" || (!storedTheme && prefersDark)) {
-      return "dark";
-    }
-    return "light";
-  }
+  var themeButtons = document.querySelectorAll(".theme-toggle");
 
   function applyTheme(theme) {
     html.setAttribute("data-theme", theme);
-    localStorage.setItem("theme", theme);
-
-    var icon = themeButton && themeButton.querySelector(".theme-icon");
-    if (icon) {
-      icon.textContent = theme === "dark" ? "☀️" : "🌙";
-    }
-    if (themeButton) {
-      themeButton.setAttribute(
+    try {
+      localStorage.setItem("theme", theme);
+    } catch (e) {}
+    var isDark = theme === "dark";
+    themeButtons.forEach(function (btn) {
+      btn.setAttribute("aria-pressed", isDark ? "true" : "false");
+      btn.textContent = isDark ? "☀️ Тема" : "🌙 Тема";
+      btn.setAttribute(
         "aria-label",
-        theme === "dark" ? "Переключить на светлую тему" : "Переключить на темную тему"
+        isDark ? "Переключить на светлую тему" : "Переключить на тёмную тему"
       );
-      themeButton.setAttribute(
-        "title",
-        theme === "dark" ? "Темная тема включена" : "Темная тема выключена"
-      );
-    }
-  }
-
-  if (themeButton) {
-    // Создаём иконку внутри кнопки, если её нет.
-    if (!themeButton.querySelector(".theme-icon")) {
-      var icon = document.createElement("span");
-      icon.className = "theme-icon";
-      icon.textContent = "🌙";
-      themeButton.appendChild(icon);
-      themeButton.setAttribute("title", "Темная тема выключена");
-      themeButton.setAttribute("aria-label", "Переключить на темную тему");
-    }
-
-    applyTheme(resolveTheme());
-
-    themeButton.addEventListener("click", function () {
-      var current = html.getAttribute("data-theme");
-      var next = current === "dark" ? "light" : "dark";
-      applyTheme(next);
     });
   }
 
-  /* ---------- Мобильное меню ---------- */
+  if (themeButtons.length) {
+    var stored = null;
+    try {
+      stored = localStorage.getItem("theme");
+    } catch (e) {}
+    var prefersDark = window.matchMedia &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+    applyTheme(stored || (prefersDark ? "dark" : "light"));
 
-  var button = document.querySelector(".nav-toggle");
-  var nav = document.getElementById("site-nav");
-  var links = nav && nav.querySelectorAll("a");
-  if (!button || !nav) return;
+    themeButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        applyTheme(html.getAttribute("data-theme") === "dark" ? "light" : "dark");
+      });
+    });
 
-  button.addEventListener("click", function () {
-    var isOpen = nav.classList.toggle("open");
-    button.setAttribute("aria-expanded", isOpen ? "true" : "false");
-  });
+    window.addEventListener("storage", function (event) {
+      if (event.key === "theme" && (event.newValue === "light" || event.newValue === "dark")) {
+        applyTheme(event.newValue);
+      }
+    });
+  }
 
-  if (links) {
-    links.forEach(function (link) {
-      link.addEventListener("click", function () {
-        if (nav.classList.contains("open")) {
-          nav.classList.remove("open");
-          button.setAttribute("aria-expanded", "false");
+  /* ---------- Прокрутка на лендинге (переключение тёмной космической шапки) ---------- */
+  if (html.classList.contains("landing-boot")) {
+    var heroEl = document.querySelector(".cosmic-hero");
+    var syncNavbarSurface = function () {
+      var threshold = heroEl ? Math.max(80, heroEl.offsetHeight - 80) : 220;
+      html.classList.toggle("landing-scrolled", window.scrollY > threshold);
+    };
+    syncNavbarSurface();
+    window.addEventListener("scroll", syncNavbarSurface, { passive: true });
+    window.addEventListener("resize", syncNavbarSurface, { passive: true });
+  }
+
+  /* ---------- Выпадающее меню кабинета ---------- */
+  var cabinetGroup = document.getElementById("cabinet-group");
+  var cabinetTrigger = document.getElementById("cabinet-trigger");
+  var cabinetMenu = document.getElementById("cabinet-menu");
+  if (cabinetGroup && cabinetTrigger && cabinetMenu) {
+    var menuItems = Array.prototype.slice.call(
+      cabinetMenu.querySelectorAll('[role="menuitem"]')
+    );
+
+    function setCabinetOpen(open) {
+      cabinetGroup.classList.toggle("open", open);
+      cabinetTrigger.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    cabinetTrigger.addEventListener("click", function (e) {
+      e.stopPropagation();
+      setCabinetOpen(!cabinetGroup.classList.contains("open"));
+    });
+
+    cabinetTrigger.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setCabinetOpen(true);
+          if (menuItems.length) menuItems[0].focus();
         }
+      }
+    });
+
+    cabinetMenu.addEventListener("keydown", function (e) {
+      if (!menuItems.length) return;
+      var idx = menuItems.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        menuItems[(idx + 1 + menuItems.length) % menuItems.length].focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        menuItems[(idx - 1 + menuItems.length) % menuItems.length].focus();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        menuItems[0].focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        menuItems[menuItems.length - 1].focus();
+      } else if (e.key === "Escape") {
+        setCabinetOpen(false);
+        cabinetTrigger.focus();
+      }
+    });
+
+    document.addEventListener("click", function (e) {
+      if (!cabinetGroup.contains(e.target)) {
+        setCabinetOpen(false);
+      }
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && cabinetGroup.classList.contains("open")) {
+        setCabinetOpen(false);
+        cabinetTrigger.focus();
+      }
+    });
+  }
+
+  /* ---------- Мобильная нижняя навигация и радиальный оверлей ---------- */
+  var mbnBurger = document.getElementById("mbn-burger");
+  var mbnOverlay = document.getElementById("mbn-overlay");
+  var mbnBar = document.querySelector(".mobile-bottom-nav");
+  if (mbnBurger && mbnOverlay && mbnBar) {
+    var savedScrollY = 0;
+
+    function setMbnOpen(open) {
+      if (open) {
+        savedScrollY = window.scrollY || window.pageYOffset || 0;
+        document.body.style.top = -savedScrollY + "px";
+        mbnOverlay.hidden = false;
+        // Двойной rAF чтобы сработал CSS transition
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            mbnOverlay.classList.add("active");
+          });
+        });
+      } else {
+        mbnOverlay.classList.remove("active");
+        setTimeout(function () {
+          if (!mbnOverlay.classList.contains("active")) {
+            mbnOverlay.hidden = true;
+          }
+        }, 420);
+      }
+      mbnBurger.classList.toggle("active", open);
+      mbnBar.classList.toggle("menu-open", open);
+      document.documentElement.classList.toggle("mbn-open", open);
+      document.body.classList.toggle("mbn-open", open);
+      if (!open) {
+        document.body.style.top = "";
+        window.scrollTo({ top: savedScrollY, behavior: "instant" });
+      }
+      mbnBurger.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    mbnBurger.addEventListener("click", function () {
+      setMbnOpen(!mbnBurger.classList.contains("active"));
+    });
+
+    mbnOverlay.querySelectorAll("a").forEach(function (link) {
+      link.addEventListener("click", function () {
+        setMbnOpen(false);
+      });
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && mbnBurger.classList.contains("active")) {
+        setMbnOpen(false);
+      }
+    });
+  }
+
+  /* ---------- Интерактивный стенд «Как работает платформа» (ProcessDemo) ---------- */
+  var processDemo = document.getElementById("process-demo");
+  if (processDemo) {
+    var stepButtons = processDemo.querySelectorAll("[data-step-idx]");
+    var panels = processDemo.querySelectorAll("[data-step-panel]");
+    var demoToggle = document.getElementById("process-demo-toggle");
+    var scoreEl = document.getElementById("process-demo-score");
+    var meterFill = document.getElementById("process-demo-fill");
+    var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var activeIdx = 0;
+    var autoPlay = !reducedMotion;
+    var timerId = 0;
+
+    var scores = ["25%", "50%", "75%", "100%"];
+
+    function showStep(idx) {
+      activeIdx = idx;
+      stepButtons.forEach(function (btn, i) {
+        var isCurrent = i === idx;
+        btn.classList.toggle("step-on", isCurrent);
+        btn.classList.toggle("step-done", i < idx);
+        btn.setAttribute("aria-selected", isCurrent ? "true" : "false");
+      });
+      panels.forEach(function (panel, i) {
+        panel.hidden = i !== idx;
+      });
+      if (scoreEl) scoreEl.textContent = scores[idx] || "100%";
+      if (meterFill) meterFill.style.width = scores[idx] || "100%";
+    }
+
+    function stopAuto() {
+      if (timerId) {
+        clearInterval(timerId);
+        timerId = 0;
+      }
+    }
+
+    function startAuto() {
+      stopAuto();
+      if (!autoPlay) return;
+      timerId = setInterval(function () {
+        showStep((activeIdx + 1) % stepButtons.length);
+      }, 4500);
+    }
+
+    function updateDemoToggle() {
+      if (!demoToggle) return;
+      demoToggle.textContent = autoPlay ? "⏸ Пауза" : "▶ Автопоказ";
+    }
+
+    stepButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var idx = parseInt(btn.getAttribute("data-step-idx"), 10) || 0;
+        showStep(idx);
+        if (autoPlay) startAuto();
+      });
+    });
+
+    if (demoToggle) {
+      demoToggle.addEventListener("click", function () {
+        autoPlay = !autoPlay;
+        updateDemoToggle();
+        if (autoPlay) startAuto();
+        else stopAuto();
+      });
+    }
+
+    showStep(0);
+    updateDemoToggle();
+    startAuto();
+  }
+
+  /* ---------- Интерактивное дерево навыков и направлений ---------- */
+  var skillTree = document.getElementById("skill-tree-demo");
+  if (skillTree) {
+    var catButtons = skillTree.querySelectorAll("[data-skill-cat]");
+    var catPanels = skillTree.querySelectorAll("[data-skill-panel]");
+    catButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var target = btn.getAttribute("data-skill-cat");
+        catButtons.forEach(function (b) {
+          var on = b === btn;
+          b.classList.toggle("is-active", on);
+          b.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        catPanels.forEach(function (p) {
+          p.hidden = p.getAttribute("data-skill-panel") !== target;
+        });
       });
     });
   }
 })();
-
-document.addEventListener("click", function (event) {
-  document.querySelectorAll("details.dropdown[open]").forEach(function (menu) {
-    if (!menu.contains(event.target)) {
-      menu.removeAttribute("open");
-    }
-  });
-});

@@ -14,10 +14,25 @@
         {{ form.title }}
         {{ form.title.errors }}
     </div>
+    <div class="form-group md-editor">
+        <div class="md-editor-bar">
+            {{ form.description.label_tag }}
+            <div class="md-tabs" role="tablist">
+                <button type="button" class="md-tab is-active" data-md-mode="edit">Редактор</button>
+                <button type="button" class="md-tab" data-md-mode="preview">Предпросмотр</button>
+            </div>
+        </div>
+        <div data-md-pane="edit">
+            {{ form.description }}
+            {{ form.description.errors }}
+            <p class="form-help">Поддерживается безопасный Markdown: заголовки <code>##</code>, <code>**жирный**</code>, <code>- список</code>, <code>[ссылка](https://...)</code>, блоки кода <code>```python</code>.</p>
+        </div>
+        <div data-md-pane="preview" class="md-preview-box" hidden></div>
+    </div>
     <div class="form-group">
-        {{ form.description.label_tag }}
-        {{ form.description }}
-        {{ form.description.errors }}
+        {{ form.stage.label_tag }}
+        {{ form.stage }}
+        {{ form.stage.errors }}
     </div>
     <div class="form-group">
         {{ form.github_url.label_tag }}

@@ -3,6 +3,8 @@ from functools import wraps
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 
+from .roles import MODERATE
+
 
 def superuser_required(view_func):
     """Ограничивает доступ к представлению суперпользователями."""
@@ -31,3 +33,6 @@ def perm_required(permission):
         return wrapper
 
     return decorator
+
+
+moderator_required = perm_required(MODERATE)

@@ -1,83 +1,198 @@
-{% extends 'base.html' %}
-{% block title %}Чат: {{ project.title }}{% endblock %}
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Чат: {{ project.title }} · IT-Брянск{% endblock %}
+
 {% block content %}
-  <h1>Чат команды «{{ project.title }}»</h1>
-  <p>
-    <a href="{{ project.get_absolute_url }}#team">← К проекту</a>
-    {% if access.is_owner %}
-      · <a href="{% url 'portfolio:roles' project.pk %}">Роли и разрешения</a>
-      · <a href="{% url 'portfolio:team' project.pk %}">Управление командой</a>
-    {% endif %}
-  </p>
-
-  <div class="status">
-    <p>Чат видят только участники команды. Не публикуйте телефон, адрес и другие личные данные.
-       Если вам написали что-то неприятное, нажмите «Пожаловаться» под сообщением.</p>
-  </div>
-
-  {% if pinned %}
-    <h2>Закреплено</h2>
-    {% for message in pinned %}
-      <div class="chat-message pinned">
-        <p class="meta"><b>{{ message.author.username }}</b> · {{ message.created_at|date:"d.m.Y H:i" }}</p>
-        <p>{{ message.text|linebreaksbr }}</p>
+  <div class="chat-shell" data-chat-poll-url="{% url 'portfolio:chat_poll' project.pk %}" data-latest-id="{{ latest_id }}">
+    <aside class="chat-sidebar" aria-label="Чаты и участники">
+      <div class="chat-sidebar-head">
+        <span class="mono-kicker">ЧАТЫ КОМАНД</span>
+        <div class="chat-sidebar-head-actions">
+          <a href="{% url 'portfolio:chats' %}" class="meta">Все</a>
+          <button type="button" class="chat-drawer-btn" id="chat-drawer-toggle" aria-expanded="false" aria-controls="chat-sidebar-drawer">
+            Комнаты ({{ rooms|length }}) ▾
+          </button>
+        </div>
       </div>
-    {% endfor %}
-  {% endif %}
 
-  <h2>Сообщения</h2>
-  {% if has_older %}
-    <p><a href="?before={{ oldest_id }}">Показать более ранние сообщения</a></p>
-  {% endif %}
+      <div class="chat-sidebar-drawer" id="chat-sidebar-drawer">
+        <div class="chat-room-list">
+          {% for room in rooms %}
+            <a href="{% url 'portfolio:chat' room.pk %}" class="chat-room-item{% if room.pk == project.pk %} is-active{% endif %}">
+              <span class="chat-room-avatar" aria-hidden="true">{{ room.title|slice:":1"|upper }}</span>
+              <span class="chat-room-info">
+                <b>{{ room.title|truncatechars:26 }}</b>
+                <small>
+                  {% if room.last_message %}
+                    {{ room.last_message.author.username }}: {{ room.last_message.text|truncatechars:28 }}
+                  {% else %}
+                    Нет сообщений
+                  {% endif %}
+                </small>
+              </span>
+            </a>
+          {% endfor %}
+        </div>
 
-  {% for message in chat_messages %}
-    <div class="chat-message{% if message.deleted_at %} deleted{% endif %}{% if message.is_pinned %} pinned{% endif %}" id="m{{ message.pk }}">
-      <p class="meta">
-        <a href="{% url 'accounts:profile' message.author.id %}">{{ message.author.username }}</a>
-        {% if message.is_mentor %}<span class="badge">Наставник</span>{% endif %}
-        · {{ message.created_at|date:"d.m.Y H:i" }}
-      </p>
-      {% if message.deleted_at %}
-        <p class="meta"><i>Сообщение удалено.</i></p>
+        <div class="chat-roster">
+          <span class="mono-kicker" style="margin-bottom:8px;">УЧАСТНИКИ ({{ team_members|length|add:1 }})</span>
+          <div class="chat-roster-item">
+            <a href="{% url 'accounts:profile' project.author.id %}">{{ project.author.username }}</a>
+            <span class="badge badge-approved">Автор</span>
+            {% if author_is_mentor %}<span class="badge badge-pending">Наставник</span>{% endif %}
+          </div>
+          {% if project.mentor %}
+            <div class="chat-roster-item">
+              <a href="{% url 'accounts:profile' project.mentor.id %}">{{ project.mentor.username }}</a>
+              <span class="badge badge-pending">Наставник проекта</span>
+            </div>
+          {% endif %}
+          {% for m in team_members %}
+            <div class="chat-roster-item">
+              <a href="{% url 'accounts:profile' m.user.id %}">{{ m.user.username }}</a>
+              <span class="badge">{{ m.effective_role.name|default:"Участник" }}</span>
+              {% if m.is_mentor %}<span class="badge badge-pending">Наставник</span>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    </aside>
+
+    <section class="chat-main" aria-label="Диалог команды">
+      <header class="chat-topbar">
+        <div class="chat-topbar-title">
+          <span class="chat-room-avatar" aria-hidden="true">{{ project.title|slice:":1"|upper }}</span>
+          <div>
+            <h1>{{ project.title }}</h1>
+            <p class="meta">Участников: {{ team_members|length|add:1 }} · закрытый чат команды</p>
+          </div>
+        </div>
+        <div class="chat-topbar-actions">
+          <a href="{% url 'portfolio:board' project.pk %}" class="btn-outline btn-sm">📋 Канбан</a>
+          <a href="{{ project.get_absolute_url }}" class="btn-outline btn-sm">К проекту</a>
+          {% if access.is_owner %}
+            <a href="{% url 'portfolio:team' project.pk %}" class="btn-outline btn-sm">Команда</a>
+            <a href="{% url 'portfolio:roles' project.pk %}" class="btn-outline btn-sm">Роли</a>
+          {% endif %}
+        </div>
+      </header>
+
+      <details class="chat-pinned-strip" id="chat-pinned-strip"{% if not pinned %} hidden{% endif %}>
+        <summary>
+          <span class="mono-kicker" id="chat-pinned-title">📌 ЗАКРЕПЛЕНО ({{ pinned|length }})</span>
+          <span class="chat-pinned-preview" id="chat-pinned-preview">{% if pinned %}{{ pinned.0.author.username }}: {{ pinned.0.text|truncatechars:70 }}{% endif %}</span>
+        </summary>
+        <div class="chat-pinned-list" id="chat-pinned-list">
+          {% for msg in pinned %}
+            <div class="chat-pinned-item" data-pinned-id="{{ msg.pk }}">
+              <a href="#m{{ msg.pk }}"><b>{{ msg.author.username }}</b></a> <span class="meta">· {{ msg.created_at|date:"d.m H:i" }}</span>
+              <p>{{ msg.text|linebreaksbr }}</p>
+            </div>
+          {% endfor %}
+        </div>
+      </details>
+
+      <div class="chat-stream" id="chat-stream">
+        <div class="chat-safety-note">
+          Чат видят только участники команды. Не публикуйте телефон и почту.
+        </div>
+
+        {% if has_older %}
+          <div class="chat-load-older">
+            <a href="?before={{ oldest_id }}" class="btn-outline btn-sm">↑ Показать более ранние сообщения</a>
+          </div>
+        {% endif %}
+
+        {% for message in chat_messages %}
+          {% ifchanged message.created_at|date:"d.m.Y" %}
+            <div class="chat-date-divider" data-date="{{ message.created_at|date:'d.m.Y' }}">
+              <span>{{ message.created_at|date:"d.m.Y" }}</span>
+            </div>
+          {% endifchanged %}
+
+          <div class="chat-bubble-row {% if message.is_own %}is-own{% else %}is-other{% endif %}{% if message.deleted_at %} is-deleted{% endif %}{% if message.is_pinned %} is-pinned{% endif %}"
+               id="m{{ message.pk }}"
+               data-msg-id="{{ message.pk }}">
+            {% if not message.is_own %}
+              <a href="{% url 'accounts:profile' message.author.id %}" class="chat-msg-avatar" title="{{ message.author.username }}">
+                {{ message.author.username|slice:":1"|upper }}
+              </a>
+            {% endif %}
+
+            <div class="chat-bubble">
+              <div class="chat-bubble-head">
+                <a href="{% url 'accounts:profile' message.author.id %}" class="chat-author-name">{{ message.author.username }}</a>
+                {% if message.author_id == project.author_id %}
+                  <span class="chat-role-pill">Автор</span>
+                {% endif %}
+                {% if message.is_mentor %}
+                  <span class="chat-role-pill is-mentor">Наставник</span>
+                {% endif %}
+                {% if message.is_pinned and not message.deleted_at %}
+                  <span class="chat-pin-tag" title="Закреплено">📌</span>
+                {% endif %}
+              </div>
+
+              {% if message.deleted_at %}
+                <p class="chat-deleted-text">Сообщение удалено.</p>
+              {% else %}
+                <p class="chat-bubble-text">{{ message.text|linebreaksbr }}</p>
+              {% endif %}
+
+              <div class="chat-bubble-foot">
+                <span class="chat-time">{{ message.created_at|date:"H:i" }}</span>
+                {% if not message.deleted_at %}
+                  <div class="chat-bubble-actions">
+                    {% if access.can_pin %}
+                      <form method="post" action="{% url 'portfolio:chat_pin' project.pk message.pk %}" class="inline-form">
+                        {% csrf_token %}
+                        <button type="submit" class="chat-act-btn">
+                          {% if message.is_pinned %}Открепить{% else %}Закрепить{% endif %}
+                        </button>
+                      </form>
+                    {% endif %}
+                    {% if message.can_delete_it %}
+                      <form method="post" action="{% url 'portfolio:chat_delete' project.pk message.pk %}" class="inline-form"
+                            onsubmit="return confirm('Удалить сообщение?');">
+                        {% csrf_token %}
+                        <button type="submit" class="chat-act-btn is-danger">Удалить</button>
+                      </form>
+                    {% endif %}
+                    {% if user != message.author %}
+                      <a href="{% url 'core:report' 'chat_message' message.pk %}" class="chat-act-btn">Пожаловаться</a>
+                    {% endif %}
+                  </div>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        {% empty %}
+          <p class="meta chat-empty-state" id="chat-empty-state">Сообщений пока нет. Напишите первым!</p>
+        {% endfor %}
+        <div id="bottom"></div>
+      </div>
+
+      {% if access.can_write %}
+        <div class="chat-composer-wrap">
+          <div class="chat-composer-error" id="chat-composer-error" hidden></div>
+          <form method="post" action="{% url 'portfolio:chat_post' project.pk %}" class="chat-composer" id="chat-form">
+            {% csrf_token %}
+            <label for="chat-text" class="sr-only">Сообщение в чат команды</label>
+            <textarea name="text" id="chat-text" rows="1" maxlength="1000" required
+                      placeholder="Напишите сообщение… (Enter — отправить, Shift+Enter — перенос)"></textarea>
+            <button type="submit" class="btn" id="chat-send-btn">Отправить ↑</button>
+          </form>
+        </div>
       {% else %}
-        <p>{{ message.text|linebreaksbr }}</p>
-        {% if message.can_delete_it %}
-          <form method="post" action="{% url 'portfolio:chat_delete' project.pk message.pk %}" style="display:inline"
-                onsubmit="return confirm('Удалить сообщение?');">
-            {% csrf_token %}
-            <button type="submit" class="btn-outline btn-small">Удалить</button>
-          </form>
-        {% endif %}
-        {% if access.can_pin %}
-          <form method="post" action="{% url 'portfolio:chat_pin' project.pk message.pk %}" style="display:inline">
-            {% csrf_token %}
-            <button type="submit" class="btn-outline btn-small">{% if message.is_pinned %}Открепить{% else %}Закрепить{% endif %}</button>
-          </form>
-        {% endif %}
-        {% if user != message.author %}
-          <a href="{% url 'core:report' 'chat_message' message.pk %}">Пожаловаться</a>
-        {% endif %}
+        <div class="chat-composer-wrap">
+          <p class="meta" style="margin:0;">С вашей ролью в этом чате можно только читать.</p>
+        </div>
       {% endif %}
-    </div>
-  {% empty %}
-    <p class="meta">Сообщений пока нет. Напишите первым!</p>
-  {% endfor %}
-  <div id="bottom"></div>
+    </section>
+  </div>
+{% endblock %}
 
-  {% if access.can_write %}
-    <form method="post" action="{% url 'portfolio:chat_post' project.pk %}">
-      {% csrf_token %}
-      {{ form.as_p }}
-      <button type="submit">Отправить</button>
-    </form>
-  {% else %}
-    <p class="meta">С вашей ролью в этом чате можно только читать.</p>
-  {% endif %}
-
-  <script>
-    setInterval(function () {
-      var field = document.getElementById('chat-text');
-      if (!location.search && (!field || !field.value)) { location.reload(); }
-    }, 30000);
-  </script>
+{% block extra_js %}
+  <script src="{% static 'js/chat.js' %}?v=4" defer></script>
 {% endblock %}

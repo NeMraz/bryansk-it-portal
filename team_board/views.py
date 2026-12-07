@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -7,34 +9,230 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.text import Truncator
 from django.views.decorators.http import require_POST
 
+from accounts.models import Skill
+from core.decorators import moderator_required
 from core.notifications import notify
 from core.roles import MODERATE
 from core.throttle import too_many
 
+from events.models import Event
 from portfolio.forms import ModerationForm
-from portfolio.views import moderator_required
 
 from .forms import ResponseForm, TeamPostForm
 from .models import Response, TeamPost
 
 
+def _build_team_star_system(post_rows):
+    """Формирует данные для интерактивной звёздной системы доски команд."""
+    skill_counts = {}
+    stars = []
+    has_closed = False
+    for post in post_rows:
+        post_skills = [{"id": s.pk, "name": s.name} for s in post.skills.all()]
+        for sk in post_skills:
+            entry = skill_counts.setdefault(
+                sk["id"], {"id": sk["id"], "name": sk["name"], "count": 0}
+            )
+            entry["count"] += 1
+
+        if not post.is_open:
+            orbit = "closed"
+            orbit_label = "Набор закрыт"
+            badge_class = "badge-rejected"
+            has_closed = True
+        elif post.project_id:
+            orbit = "project"
+            orbit_label = "В проект"
+            badge_class = "badge-approved"
+        elif post.event_id:
+            orbit = "event"
+            orbit_label = "На событие"
+            badge_class = "badge-approved"
+        else:
+            orbit = "free"
+            orbit_label = "Свободный старт"
+            badge_class = "badge-pending"
+
+        has_event = bool(post.event_id and post.event.is_published)
+        meta_rows = [
+            {
+                "label": "Автор:",
+                "value": post.author.username,
+                "url": reverse("accounts:profile", args=[post.author_id]),
+                "suffix": f"· {post.created_at:%d.%m.%Y}",
+            }
+        ]
+        if post.project_id and post.project.status == "approved":
+            meta_rows.append({
+                "label": "Проект:",
+                "value": post.project.title,
+                "url": post.project.get_absolute_url(),
+            })
+        if has_event:
+            meta_rows.append({
+                "label": "Событие:",
+                "value": post.event.title,
+                "url": post.event.get_absolute_url(),
+            })
+
+        stars.append({
+            "id": post.pk,
+            "title": post.title,
+            "url": post.get_absolute_url(),
+            "orbit": orbit,
+            "orbit_label": orbit_label,
+            "badge_class": badge_class,
+            "highlight_pill": "Под событие" if has_event else "",
+            "is_open": post.is_open,
+            "ring": has_event,
+            "moons": post.responses_count,
+            "weight": post.responses_count + len(post_skills),
+            "tooltip": f"{post.title} · Ищем: {Truncator(post.looking_for).chars(40)}",
+            "subtitle": f"Ищем: {post.looking_for}",
+            "description": Truncator(post.description).chars(160),
+            "tags": post_skills,
+            "stats": [
+                {"label": "Откликов", "value": post.responses_count},
+                {"label": "Навыков", "value": len(post_skills)},
+                {"label": "Набор", "value": "Открыт" if post.is_open else "Закрыт"},
+            ],
+            "meta_rows": meta_rows,
+            "cta_label": "Перейти к объявлению →",
+        })
+
+    orbits = [
+        {
+            "id": "project",
+            "label": "В проект",
+            "roman": "I",
+            "tone": "mint",
+            "color": "#2ee6a6",
+            "glow": "rgba(46, 230, 166, 0.48)",
+            "factor": 0.30,
+            "speed": 0.062,
+        },
+        {
+            "id": "event",
+            "label": "На событие",
+            "roman": "II",
+            "tone": "cyan",
+            "color": "#38bdf8",
+            "glow": "rgba(56, 189, 248, 0.46)",
+            "factor": 0.56,
+            "speed": 0.044,
+        },
+        {
+            "id": "free",
+            "label": "Новый старт",
+            "roman": "III",
+            "tone": "gold",
+            "color": "#ffd858",
+            "glow": "rgba(255, 216, 88, 0.48)",
+            "factor": 0.82,
+            "speed": 0.028,
+        },
+    ]
+    if has_closed:
+        orbits.append({
+            "id": "closed",
+            "label": "Набор закрыт",
+            "roman": "IV",
+            "tone": "violet",
+            "color": "#a78bfa",
+            "glow": "rgba(167, 139, 250, 0.40)",
+            "factor": 0.94,
+            "speed": 0.014,
+        })
+
+    constellations = sorted(
+        skill_counts.values(),
+        key=lambda item: (-item["count"], item["name"].lower()),
+    )[:12]
+    return {
+        "mode": "constellations",
+        "core_label": "КОМАНДЫ",
+        "ring_label": "Ореол · под событие",
+        "moon_label": "Спутники · отклики",
+        "orbits": orbits,
+        "stars": stars,
+        "constellations": constellations,
+    }
+
+
 def post_list(request):
-    """Опубликованные объявления; закрытые показываются отдельно."""
+    """Опубликованные объявления с фильтрами по набору, мероприятию и навыкам."""
     show_closed = request.GET.get("closed") == "1"
-    posts = TeamPost.objects.filter(
-        status=TeamPost.Status.APPROVED,
-    ).select_related("author")
+    match_mine = request.GET.get("match") == "1" and request.user.is_authenticated
+    event_param = request.GET.get("event", "")
+    selected_event = (
+        int(event_param)
+        if event_param.isdecimal() and len(event_param) < 10
+        else None
+    )
+    skill_param = request.GET.get("skill", "")
+    selected_skill = (
+        int(skill_param)
+        if skill_param.isdecimal() and len(skill_param) < 10
+        else None
+    )
+
+    posts = (
+        TeamPost.objects.filter(status=TeamPost.Status.APPROVED)
+        .select_related("author", "event", "project")
+        .prefetch_related("skills")
+        .annotate(responses_count=Count("responses", distinct=True))
+        .order_by("-created_at")
+    )
     if not show_closed:
         posts = posts.filter(is_open=True)
+    if selected_event:
+        posts = posts.filter(event_id=selected_event)
+    if selected_skill:
+        posts = posts.filter(skills__id=selected_skill)
+    if match_mine:
+        my_skill_ids = list(request.user.skills.values_list("skill_id", flat=True))
+        posts = posts.filter(skills__id__in=my_skill_ids).distinct()
+
+    star_system_data = _build_team_star_system(list(posts[:48]))
 
     paginator = Paginator(posts, 10)
     page_obj = paginator.get_page(request.GET.get("page"))
+    events = (
+        Event.objects.filter(
+            is_published=True,
+            team_posts__status=TeamPost.Status.APPROVED,
+        )
+        .distinct()
+        .order_by("starts_at")
+    )
+    skills = Skill.objects.filter(team_posts__status=TeamPost.Status.APPROVED).distinct()
+    params = {}
+    if show_closed:
+        params["closed"] = "1"
+    if selected_event:
+        params["event"] = selected_event
+    if selected_skill:
+        params["skill"] = selected_skill
+    if match_mine:
+        params["match"] = "1"
+
     return render(
         request,
         "team_board/post_list.html",
-        {"page_obj": page_obj, "show_closed": show_closed},
+        {
+            "page_obj": page_obj,
+            "show_closed": show_closed,
+            "selected_event": selected_event,
+            "selected_skill": selected_skill,
+            "match_mine": match_mine,
+            "events": events,
+            "skills": skills,
+            "filter_query": urlencode(params),
+            "star_system_data": star_system_data,
+        },
     )
 
 
@@ -97,13 +295,20 @@ def post_create(request):
             post = form.save(commit=False)
             post.author = request.user
             post.save()
+            form.save_m2m()
             messages.success(
                 request,
                 "Объявление отправлено на модерацию. После проверки оно появится на доске.",
             )
             return redirect("team_board:my")
     else:
-        form = 	TeamPostForm(user=request.user, initial={'project': request.GET.get('project')})
+        form = TeamPostForm(
+            user=request.user,
+            initial={
+                'project': request.GET.get('project'),
+                'event': request.GET.get('event'),
+            },
+        )
     return render(
         request,
         "team_board/post_form.html",
@@ -126,6 +331,7 @@ def post_edit(request, pk):
             post.moderator_comment = ""
             post.moderated_at = None
             post.save()
+            form.save_m2m()
             messages.success(
                 request,
                 "Изменения сохранены. Объявление отправлено на повторную модерацию.",

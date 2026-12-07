@@ -11,15 +11,14 @@
       <h3>{{ item.title }}</h3>
       {% if item.description %}<p>{{ item.description|linebreaksbr }}</p>{% endif %}
       {% if item.url %}<p class="meta">Ссылка: {{ item.url_domain }}</p>{% endif %}
-      <a href="{% url 'accounts:portfolio_edit' item.pk %}">Изменить</a>
-        {% if project.author_id != owner.id %}
-          <p><span class="badge">Участник команды</span></p>
-        {% endif %}
-      <form method="post" action="{% url 'accounts:portfolio_delete' item.pk %}" style="display:inline"
-            onsubmit="return confirm('Удалить запись?');">
-        {% csrf_token %}
-        <button type="submit" class="btn-outline btn-small">Удалить</button>
-      </form>
+      <div class="btn-group">
+        <a href="{% url 'accounts:portfolio_edit' item.pk %}" class="btn btn-outline btn-sm">Изменить</a>
+        <form method="post" action="{% url 'accounts:portfolio_delete' item.pk %}" style="display:inline"
+              onsubmit="return confirm('Удалить запись?');">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-outline btn-sm">Удалить</button>
+        </form>
+      </div>
     </div>
   {% empty %}
     <p>Пока записей нет.</p>

@@ -790,3 +790,63 @@ class WallTests(TestCase):
             reverse('accounts:wall_edit', args=[comment.pk]), {'text': 'Подделка'}
         )
         self.assertEqual(response.status_code, 403)
+
+
+class ProfileInteractiveMenuTests(TestCase):
+    def test_profile_and_cabinet_menu_render_accessible_tabs_and_controls(self):
+        user = make_user("prof_menu_user")
+        self.client.force_login(user)
+
+        resp = self.client.get(reverse("accounts:profile", args=[user.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, f"CABINET // {user.username}")
+        self.assertContains(resp, 'role="tablist"')
+        self.assertContains(resp, 'id="prof-tab-overview"')
+        self.assertContains(resp, 'id="prof-tab-projects"')
+        self.assertContains(resp, 'id="prof-tab-portfolio"')
+        self.assertContains(resp, 'id="prof-tab-wall"')
+        self.assertContains(resp, 'id="prof-orbit-toggle"')
+        self.assertContains(resp, "profile-menu.js")
+
+    def test_skill_radar_payload_comparison_and_passport_data(self):
+        owner = make_user("radar_owner")
+        Profile.objects.update_or_create(
+            user=owner,
+            defaults={"school": "Лицей №1", "city": "Брянск"},
+        )
+        py, _ = Skill.objects.get_or_create(name="Python", defaults={"category": Skill.Category.LANGUAGE})
+        dj, _ = Skill.objects.get_or_create(name="Django", defaults={"category": Skill.Category.TECH})
+        UserSkill.objects.create(user=owner, skill=py, level=UserSkill.Level.ADVANCED)
+        UserSkill.objects.create(user=owner, skill=dj, level=UserSkill.Level.INTERMEDIATE)
+
+        viewer = make_user("radar_viewer")
+        iot, _ = Skill.objects.get_or_create(name="Arduino", defaults={"category": Skill.Category.HARDWARE})
+        UserSkill.objects.create(user=viewer, skill=iot, level=UserSkill.Level.ADVANCED)
+
+        self.client.force_login(viewer)
+        resp = self.client.get(reverse("accounts:profile", args=[owner.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'id="prof-radar-svg"')
+        self.assertContains(resp, 'id="prof-radar-expand"')
+        self.assertContains(resp, 'id="prof-pass-dialog"')
+        self.assertContains(resp, 'id="prof-pass-canvas"')
+        self.assertContains(resp, 'id="prof-radar-compare"')
+
+        radar = resp.context["radar_payload"]
+        axes = {a["id"]: a for a in radar["axes"]}
+        self.assertEqual(axes[py.category]["score"], 33)
+        self.assertEqual(axes[py.category]["skills"][0]["name"], "Python")
+        self.assertEqual(axes[dj.category]["score"], 22)
+        self.assertEqual(radar["viewer_name"], viewer.username)
+        viewer_axes = {a["id"]: a for a in radar["viewer"]}
+        self.assertEqual(viewer_axes[iot.category]["score"], 33)
+
+        passport = resp.context["passport_data"]
+        self.assertEqual(passport["username"], owner.username)
+        self.assertEqual(passport["school"], "Лицей №1")
+        self.assertEqual(passport["city"], "Брянск")
+        self.assertEqual(passport["role"], "Участник")
+
+        self.client.force_login(owner)
+        self_resp = self.client.get(reverse("accounts:profile", args=[owner.pk]))
+        self.assertIsNone(self_resp.context["radar_payload"]["viewer"])

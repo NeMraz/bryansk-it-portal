@@ -1,9 +1,11 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="ru" data-theme="light">
+<html lang="ru" data-theme="light"{% if request.path == "/" %} class="landing-boot"{% endif %}>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#020306">
     <title>{% block title %}IT-Брянск: платформа школьников{% endblock %}</title>
     {% block meta %}
     <meta name="description" content="Платформа школьников Брянской области: проекты, поиск команды и афиша мастер-классов и соревнований." />
@@ -13,57 +15,101 @@
     {% endblock %}
     <meta property="og:site_name" content="IT-Брянск" />
     <meta property="og:locale" content="ru_RU" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%BB%3C/text%3E%3C/svg%3E" />
-    <script>document.documentElement.classList.add("js");</script>
-    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=18">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23020306'/%3E%3Ccircle cx='50' cy='50' r='32' fill='none' stroke='%2327ea9a' stroke-width='8'/%3E%3Ccircle cx='50' cy='50' r='10' fill='%23facc15'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Montserrat:wght@500;700;800;900&display=swap" rel="stylesheet">
+    <script>
+      document.documentElement.classList.add("js");
+      (function () {
+        try {
+          var stored = localStorage.getItem("theme");
+          var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          document.documentElement.setAttribute("data-theme", stored || (prefersDark ? "dark" : "light"));
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=30">
 </head>
 <body>
-    <header class="site-header">
+    <header class="site-header" id="site-header">
         <div class="container header-inner">
-            <a class="brand" href="{% url "home" %}">IT-Брянск</a>
-
-            <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Меню</button>
+            <a class="brand" href="{% url 'home' %}">
+                <span class="brand-dot" aria-hidden="true"></span>
+                <span>IT·БРЯНСК</span>
+            </a>
 
             <nav class="site-nav" id="site-nav" aria-label="Основное меню">
-                <a href="{% url "home" %}">Главная</a>
-                <a href="{% url "about" %}">О проекте</a>
-                <a href="{% url "portfolio:list" %}">Проекты</a>
-                <a href="{% url "team_board:list" %}">Команды</a>
-                <a href="{% url "events:list" %}">Афиша</a>
+                <a href="{% url 'home' %}"{% if request.path == "/" %} class="active" aria-current="page"{% endif %}>Главная</a>
+                <a href="{% url 'about' %}"{% if request.path == "/about/" %} class="active" aria-current="page"{% endif %}>О проекте</a>
+                <a href="{% url 'portfolio:list' %}"{% if "/projects/" in request.path %} class="active" aria-current="page"{% endif %}>Проекты</a>
+                <a href="{% url 'team_board:list' %}"{% if "/team/" in request.path %} class="active" aria-current="page"{% endif %}>Команды</a>
+                <a href="{% url 'events:list' %}"{% if "/events/" in request.path %} class="active" aria-current="page"{% endif %}>Афиша</a>
+                <a href="{% url 'search' %}"{% if request.path == "/search/" %} class="active" aria-current="page"{% endif %}>Поиск</a>
+                {% if user.is_authenticated and chat_enabled %}
+                    <a href="{% url 'portfolio:chats' %}"{% if "/chats/" in request.path or "/chat/" in request.path %} class="active" aria-current="page"{% endif %}>Чаты</a>
+                {% endif %}
             </nav>
 
             <div class="nav-actions">
-                <button class="theme-toggle" type="button" aria-label="Переключить тему оформления" title="Темная тема">
-                    🌙
-                </button>
+                <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Переключить тему оформления">🌙 Тема</button>
                 {% if user.is_authenticated %}
-                    <a href="{% url 'notifications' %}">Уведомления{% if unread_count %} <span class="count">{{ unread_count }}</span>{% endif %}</a>
-                    <a href="{% url "portfolio:favorites" %}" class="btn-ghost">Избранное</a>
-                    <a href="{% url "portfolio:my" %}" class="btn-ghost">Мои проекты</a>
-                    <a href="{% url "team_board:my" %}" class="btn-ghost">Мои объявления</a>
-                    <a href="{% url "accounts:profile" user.id %}" class="btn-ghost">{{ user.username }}</a>
-                    <form class="logout-form" method="post" action="{% url "accounts:logout" %}">
-                        {% csrf_token %}
-                        <button type="submit" class="btn-ghost">Выйти</button>
-                    </form>
+                    <a href="{% url 'notifications' %}" class="nav-notif">
+                        Уведомления{% if unread_count %} <span class="count">{{ unread_count }}</span>{% endif %}
+                    </a>
+                    <div class="cabinet-group" id="cabinet-group">
+                        <button type="button" class="cabinet-trigger" id="cabinet-trigger" aria-expanded="false" aria-controls="cabinet-menu" aria-haspopup="menu">
+                            <span class="cabinet-avatar-dot" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
+                            <span class="cabinet-username">{{ user.username }}</span>
+                            <span class="cabinet-caret" aria-hidden="true">▾</span>
+                        </button>
+                        <div class="cabinet-dropdown" id="cabinet-menu" role="menu" aria-label="Меню профиля">
+                            <div class="cabinet-dropdown-head">
+                                <span class="cabinet-kicker">CABINET // {{ user.username }}</span>
+                            </div>
+                            <a href="{% url 'accounts:profile' user.id %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">◈</span><span>Мой профиль</span></a>
+                            <a href="{% url 'accounts:password_change' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">◉</span><span>Сменить пароль</span></a>
+                            <a href="{% url 'portfolio:my' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">✦</span><span>Мои проекты</span></a>
+                            <a href="{% url 'schools' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">⌖</span><span>Атлас школ</span></a>
+                            {% if chat_enabled %}
+                                <a href="{% url 'portfolio:chats' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">◌</span><span>Чаты команд</span></a>
+                            {% endif %}
+                            <a href="{% url 'team_board:my' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">◎</span><span>Мои объявления</span></a>
+                            <a href="{% url 'portfolio:favorites' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">★</span><span>Избранное</span></a>
+                            <form class="logout-form" method="post" action="{% url 'accounts:logout' %}">
+                                {% csrf_token %}
+                                <button type="submit" class="cabinet-dropdown-item cabinet-dropdown-logout" role="menuitem"><span class="cabinet-ico" aria-hidden="true">⏻</span><span>Выйти</span></button>
+                            </form>
+                        </div>
+                    </div>
                 {% else %}
-                    <a href="{% url "accounts:login" %}" class="btn-ghost">Войти</a>
-                    <a href="{% url "accounts:register" %}" class="btn">Регистрация</a>
+                    <a href="{% url 'accounts:login' %}" class="btn-ghost">Войти</a>
+                    <a href="{% url 'accounts:register' %}" class="btn">Регистрация</a>
                 {% endif %}
             </div>
         </div>
     </header>
 
-    {% if user.is_staff %}
+    {% if perms.core.moderate_content or perms.core.reset_passwords or perms.events.change_event %}
         <div class="staff-bar">
             <div class="container">
-                Модератор:
-                <a href="{% url "portfolio:moderation" %}">проекты</a>
-                <a href="{% url "team_board:moderation" %}">объявления</a>
-                <a href="{% url "core:reports" %}">жалобы</a>
+                {% if perms.core.moderate_content %}
+                    <span class="staff-label">МОДЕРАЦИЯ //</span>
+                    <a href="{% url 'portfolio:moderation' %}">проекты</a>
+                    <a href="{% url 'team_board:moderation' %}">объявления</a>
+                    <a href="{% url 'core:reports' %}">жалобы</a>
+                {% endif %}
+                {% if perms.core.reset_passwords %}
+                    <a href="{% url 'accounts:password_reset_tool' %}">сброс паролей</a>
+                {% endif %}
+                {% if perms.events.change_event %}
+                    <a href="{% url 'admin:events_event_changelist' %}">афиша</a>
+                {% endif %}
             </div>
         </div>
     {% endif %}
+
+    {% block hero %}{% endblock %}
 
     <div class="site-body">
         <main class="container">
@@ -75,18 +121,62 @@
     </div>
 
     <footer class="site-footer">
-        <div class="container">
-            <p>IT-Брянск — платформа школьников Брянской области</p>
-            <p>
-                <a href="{% url "portfolio:list" %}">Проекты</a> ·
-                <a href="{% url "team_board:list" %}">Команды</a> ·
-                <a href="{% url "events:list" %}">Афиша</a>
-            </p>
-            <p><a href="{% url "privacy" %}">Политика обработки персональных данных</a></p>
-            <p>© {% now "Y" %}</p>
+        <div class="container footer-inner">
+            <div>
+                <p class="footer-brand">IT·БРЯНСК</p>
+                <p>Платформа школьников Брянской области — портфолио, команды и афиша.</p>
+            </div>
+            <div class="footer-links">
+                <a href="{% url 'portfolio:list' %}">Проекты</a>
+                <a href="{% url 'team_board:list' %}">Команды</a>
+                <a href="{% url 'events:list' %}">Афиша</a>
+                <a href="{% url 'schools' %}">Атлас школ</a>
+                <a href="{% url 'about' %}">О проекте</a>
+                <a href="{% url 'privacy' %}">Политика данных</a>
+            </div>
+            <p class="meta">© {% now "Y" %} IT-Брянск</p>
         </div>
     </footer>
 
-    <script src="{% static 'js/script.js' %}?v=16" defer></script>
+    <!-- Мобильная нижняя навигация и радиальное меню (в стиле ngc6543.ru) -->
+    <nav class="mobile-bottom-nav" aria-label="Быстрая мобильная навигация">
+        <a href="{% url 'portfolio:list' %}" class="mbn-tab{% if '/projects/' in request.path %} active{% endif %}">Проекты</a>
+        <a href="{% url 'team_board:list' %}" class="mbn-tab{% if '/team/' in request.path %} active{% endif %}">Команды</a>
+        <a href="{% url 'events:list' %}" class="mbn-tab{% if '/events/' in request.path %} active{% endif %}">Афиша</a>
+        <button type="button" class="mbn-burger" id="mbn-burger" aria-expanded="false" aria-controls="mbn-overlay" aria-label="Открыть меню">
+            <span></span><span></span><span></span>
+        </button>
+    </nav>
+
+    <div class="mbn-overlay" id="mbn-overlay" hidden>
+        <div class="mbn-overlay-links">
+            <a href="{% url 'home' %}" class="mbn-link{% if request.path == '/' %} active{% endif %}">Главная</a>
+            <a href="{% url 'schools' %}" class="mbn-link{% if request.path == '/schools/' %} active{% endif %}">Атлас школ</a>
+            <a href="{% url 'about' %}" class="mbn-link{% if request.path == '/about/' %} active{% endif %}">О проекте</a>
+            <a href="{% url 'search' %}" class="mbn-link{% if request.path == '/search/' %} active{% endif %}">Поиск</a>
+            {% if user.is_authenticated %}
+                <a href="{% url 'notifications' %}" class="mbn-link">Уведомления{% if unread_count %} ({{ unread_count }}){% endif %}</a>
+                <a href="{% url 'accounts:profile' user.id %}" class="mbn-link">{{ user.username }}</a>
+                <a href="{% url 'accounts:password_change' %}" class="mbn-link">Сменить пароль</a>
+                <a href="{% url 'portfolio:my' %}" class="mbn-link">Мои проекты</a>
+                {% if chat_enabled %}
+                    <a href="{% url 'portfolio:chats' %}" class="mbn-link{% if '/chats/' in request.path or '/chat/' in request.path %} active{% endif %}">Чаты команд</a>
+                {% endif %}
+                <a href="{% url 'team_board:my' %}" class="mbn-link">Мои объявления</a>
+                <a href="{% url 'portfolio:favorites' %}" class="mbn-link">Избранное</a>
+                <form class="logout-form" method="post" action="{% url 'accounts:logout' %}">
+                    {% csrf_token %}
+                    <button type="submit" class="mbn-link mbn-link-logout">Выйти</button>
+                </form>
+            {% else %}
+                <a href="{% url 'accounts:login' %}" class="mbn-link">Войти</a>
+                <a href="{% url 'accounts:register' %}" class="mbn-link">Регистрация</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <script src="{% static 'js/script.js' %}?v=21" defer></script>
+    <script src="{% static 'js/markdown-ui.js' %}?v=1" defer></script>
+    {% block extra_js %}{% endblock %}
 </body>
 </html>

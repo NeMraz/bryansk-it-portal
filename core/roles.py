@@ -23,3 +23,8 @@ ROLE_GROUPS = {
 }
 
 MENTOR_GROUP = 'Наставники'
+
+
+def is_mentor(user):
+    """True, если пользователь состоит в группе «Наставники»."""
+    return user.is_authenticated and user.groups.filter(name=MENTOR_GROUP).exists()

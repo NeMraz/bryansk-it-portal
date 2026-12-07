@@ -1,126 +1,352 @@
 {% extends 'base.html' %}
-{% block title %}{{ owner.username }}{% endblock %}
+{% load static %}
+
+{% block title %}{{ owner.username }} · IT-Брянск{% endblock %}
+
 {% block content %}
-  <div class="profile-head">
-    {% if profile.avatar %}
-      <img class="avatar" src="{{ profile.avatar.url }}" alt="Аватар">
-    {% endif %}
-    <div>
-      <h1>{{ owner.username }}</h1>
-      <p class="meta">На платформе с {{ owner.date_joined|date:"F Y" }}</p>
-      {% if badges %}
-        <p>
-          {% for emoji, name in badges %}
-            <span class="badge badge-award">{{ emoji }} {{ name }}</span>
-          {% endfor %}
-        </p>
-      {% endif %}
-    </div>
-  </div>
-
-  <div class="stat-tiles">
-    {% for label, value in stat_items %}
-      <div class="stat-tile"><b>{{ value }}</b><span>{{ label }}</span></div>
-    {% endfor %}
-  </div>
-
-  <p><b>Школа или центр:</b> {{ profile.school|default:"не указано" }}</p>
-  <p><b>Город:</b> {{ profile.city|default:"не указан" }}</p>
-  <p><b>Интересы:</b> {{ profile.interests|default:"не указаны" }}</p>
-  <p><b>О себе:</b> {{ profile.about|default:"пока пусто"|linebreaksbr }}</p>
-
-  {% if user == owner %}
-    <a class="btn" href="{% url 'accounts:profile_edit' %}">Редактировать профиль</a>
-  {% endif %}
-
-  <h2>Навыки</h2>
-  {% include 'accounts/_skills.html' with skills=skills %}
-  {% if user == owner %}
-    <p><a href="{% url 'accounts:skills' %}">Изменить навыки</a></p>
-  {% endif %}
-
-  <h2 id="portfolio">Мини-портфолио</h2>
-  {% for item in portfolio_items %}
-    <div class="card">
-      <p><span class="badge">{{ item.get_kind_display }}</span> · {{ item.year }}</p>
-      <h3>{{ item.title }}</h3>
-      {% if item.description %}<p>{{ item.description|linebreaksbr }}</p>{% endif %}
-      {% if item.url %}
-        <p>
-          <a href="{{ item.url }}" target="_blank" rel="nofollow noopener noreferrer">Открыть ссылку ({{ item.url_domain }}) ↗</a>
-        </p>
-      {% endif %}
-      {% if user.is_authenticated and user != owner %}
-        <p class="meta"><a href="{% url 'core:report' 'portfolio_item' item.pk %}">Пожаловаться</a></p>
-      {% endif %}
-    </div>
-  {% empty %}
-    <p class="meta">Записей пока нет.</p>
-  {% endfor %}
-  {% if portfolio_items %}
-    <p class="meta">Ссылки ведут на внешние сайты, за их содержание платформа не отвечает.
-       Не вводите там пароли и личные данные.</p>
-  {% endif %}
-  {% if user == owner %}
-    <p><a href="{% url 'accounts:portfolio' %}">Управлять мини-портфолио</a></p>
-  {% endif %}
-  
-  <h2>Проекты автора</h2>
-  <div class="card-grid">
-    {% for project in projects %}
-      <div class="card">
-        {% if project.image %}
-          <img src="{{ project.image.url }}" alt="{{ project.title }}">
-        {% endif %}
-        <h3><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h3>
-        <p class="meta">Голосов: {{ project.votes_count }}</p>
-      </div>
-    {% empty %}
-      <p>Пока нет опубликованных проектов.</p>
-    {% endfor %}
-  </div>
-  <section id="wall">
-    <h2>Комментарии ({{ wall_comments|length }})</h2>
-
-    {% if user.is_authenticated %}
-      {% if profile.allow_comments %}
-        <form method="post" action="{% url 'accounts:wall_create' owner.pk %}">
-          {% csrf_token %}
-          {{ wall_form.as_p }}
-          <button type="submit">Отправить</button>
-        </form>
-      {% else %}
-        <p class="meta">Владелец отключил комментарии в профиле.</p>
-      {% endif %}
-    {% else %}
-      <p><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы оставить комментарий.</p>
-    {% endif %}
-
-    {% for comment in wall_comments %}
-      <div class="comment">
-        <p>
-          <a href="{% url 'accounts:profile' comment.author.id %}">{{ comment.author.username }}</a>
-          | {{ comment.created_at|date:"d.m.Y H:i" }}
-          {% if comment.edited_at %}<span class="meta">(изменён)</span>{% endif %}
-        </p>
-        <p>{{ comment.text|linebreaksbr }}</p>
-
-        {% if comment.editable %}
-          <a href="{% url 'accounts:wall_edit' comment.pk %}">Изменить</a>
-        {% endif %}
-        {% if user == comment.author or user == owner or perms.core.moderate_content %}
-          <form method="post" action="{% url 'accounts:wall_delete' comment.pk %}" style="display:inline"
-                onsubmit="return confirm('Удалить комментарий?');">
-            {% csrf_token %}
-            <button type="submit" class="btn-outline btn-small">Удалить</button>
-          </form>
-        {% endif %}
-        {% if user.is_authenticated and user != comment.author %}
-          <a href="{% url 'core:report' 'profile_comment' comment.pk %}">Пожаловаться</a>
+  <section class="prof-hero" id="prof-hero" aria-label="Карточка участника">
+    <div class="prof-hero-grid">
+      <div class="prof-avatar-stage">
+        <svg class="prof-orbit-svg" viewBox="0 0 132 132" aria-hidden="true">
+          <circle cx="66" cy="66" r="58" fill="none" stroke="rgba(52, 211, 153, 0.28)" stroke-width="1.2" stroke-dasharray="5 6"/>
+          <g class="prof-orbit-rotator">
+            <circle cx="66" cy="66" r="52" fill="none" stroke="rgba(56, 189, 248, 0.22)" stroke-width="1"/>
+            <circle cx="66" cy="8" r="3.6" fill="#34d399"/>
+            <circle cx="118" cy="66" r="2.4" fill="#fbbf24"/>
+          </g>
+        </svg>
+        {% if profile.avatar %}
+          <img class="avatar prof-avatar" src="{{ profile.avatar.url }}" alt="Аватар" width="96" height="96" decoding="async">
+        {% else %}
+          <div class="prof-avatar-monogram" aria-hidden="true">{{ owner.username|slice:":1"|upper }}</div>
         {% endif %}
       </div>
-    {% empty %}
-      <p class="meta">Комментариев пока нет.</p>
-    {% endfor %}
+
+      <div class="prof-hero-main">
+        <div class="prof-hero-top">
+          <span class="prof-kicker">PILOT TELEMETRY // ПРОФИЛЬ</span>
+          <button type="button" class="prof-motion-btn" id="prof-orbit-toggle">Пауза орбиты</button>
+        </div>
+
+        <h1 class="prof-title">
+          <span>{{ owner.username }}</span>
+          {% if owner_is_mentor %}<span class="badge badge-pending">🎓 Наставник</span>{% endif %}
+        </h1>
+
+        <div class="prof-meta-chips">
+          <span class="prof-meta-chip">На платформе с {{ owner.date_joined|date:"F Y" }}</span>
+          {% if profile.city %}
+            <span class="prof-meta-chip">{{ profile.city }}</span>
+          {% endif %}
+          {% if profile.school %}
+            <span class="prof-meta-chip">{{ profile.school }}</span>
+          {% endif %}
+        </div>
+
+        {% if badges %}
+          <div class="prof-badges">
+            {% for emoji, name in badges %}
+              <span class="badge badge-award">{{ emoji }} {{ name }}</span>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        <div class="btn-group prof-hero-actions">
+          <button type="button" class="btn-outline btn-sm prof-hero-btn-alt" id="prof-pass-btn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="1"/>
+              <circle cx="8" cy="11" r="2.2"/>
+              <path d="M5 17c.6-2 2-3 3-3s2.4 1 3 3"/>
+              <line x1="14" y1="10" x2="19" y2="10"/>
+              <line x1="14" y1="14" x2="18" y2="14"/>
+            </svg>
+            <span>Карточка-пропуск</span>
+          </button>
+          {% if user == owner %}
+            <a class="btn btn-sm" href="{% url 'accounts:profile_edit' %}">Редактировать профиль</a>
+            <a class="btn-outline btn-sm prof-hero-btn-alt" href="{% url 'accounts:password_change' %}">Сменить пароль</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
   </section>
+
+  <div class="prof-tabs-shell" id="prof-tabs-shell">
+    <div class="prof-tablist-wrap">
+      <div class="prof-tablist" role="tablist" aria-label="Разделы профиля" id="prof-tablist">
+        <button type="button"
+                role="tab"
+                class="prof-tab"
+                id="prof-tab-overview"
+                aria-selected="true"
+                data-prof-tab="overview">
+          <span>Обзор и навыки</span>
+        </button>
+        <button type="button"
+                role="tab"
+                class="prof-tab"
+                id="prof-tab-projects"
+                aria-selected="false"
+                tabindex="-1"
+                data-prof-tab="projects">
+          <span>Проекты</span>
+          <span class="prof-tab-count">{{ projects|length }}</span>
+        </button>
+        <button type="button"
+                role="tab"
+                class="prof-tab"
+                id="prof-tab-portfolio"
+                aria-selected="false"
+                tabindex="-1"
+                data-prof-tab="portfolio">
+          <span>Мини-портфолио</span>
+          <span class="prof-tab-count">{{ portfolio_items|length }}</span>
+        </button>
+        {% if mentored_projects %}
+          <button type="button"
+                  role="tab"
+                  class="prof-tab"
+                  id="prof-tab-mentor"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-prof-tab="mentor">
+            <span>Наставничество</span>
+            <span class="prof-tab-count">{{ mentored_projects|length }}</span>
+          </button>
+        {% endif %}
+        <button type="button"
+                role="tab"
+                class="prof-tab"
+                id="prof-tab-wall"
+                aria-selected="false"
+                tabindex="-1"
+                data-prof-tab="wall">
+          <span>Стена</span>
+          <span class="prof-tab-count">{{ wall_comments|length }}</span>
+        </button>
+        <span class="prof-tab-glide" id="prof-tab-glide" aria-hidden="true"></span>
+      </div>
+    </div>
+
+    <div role="tabpanel"
+         id="overview"
+         data-prof-panel="overview"
+         aria-labelledby="prof-tab-overview"
+         tabindex="0">
+      <div class="prof-panel-inner">
+        <div class="stat-tiles">
+          {% for label, value in stat_items %}
+            <div class="stat-tile prof-stat-tile">
+              <b data-prof-count="{{ value }}">{{ value }}</b>
+              <span>{{ label }}</span>
+            </div>
+          {% endfor %}
+        </div>
+
+        <div class="prof-bio-card">
+          <div class="prof-bio-grid">
+            <p><b>Школа или центр:</b> {{ profile.school|default:"не указано" }}</p>
+            <p><b>Город:</b> {{ profile.city|default:"не указан" }}</p>
+            <p><b>Интересы:</b> {{ profile.interests|default:"не указаны" }}</p>
+          </div>
+          <p class="prof-about-text"><b>О себе:</b> {{ profile.about|default:"пока пусто"|linebreaksbr }}</p>
+        </div>
+
+        <div class="prof-radar-card" id="prof-radar-card">
+          <div class="prof-radar-head">
+            <div>
+              <span class="prof-kicker">COMPETENCY RADAR // ВЕКТОР СТЕКА</span>
+              <h2 style="margin:4px 0 0;">Радар навыков</h2>
+            </div>
+            <div class="btn-group">
+              {% if radar_payload.viewer %}
+                <button type="button" class="prof-motion-btn" id="prof-radar-compare" aria-pressed="false">
+                  Сравнить с моим стеком
+                </button>
+              {% endif %}
+              <button type="button" class="prof-motion-btn" id="prof-radar-expand" aria-pressed="false">
+                ⤢ Развернуть
+              </button>
+            </div>
+          </div>
+          <div class="prof-radar-grid">
+            <div class="prof-radar-stage">
+              <svg id="prof-radar-svg" class="prof-radar-svg" viewBox="0 0 480 280" role="img" aria-label="Радар навыков по 5 направлениям"></svg>
+            </div>
+            <div class="prof-radar-detail" id="prof-radar-detail">
+              <p class="meta">Нажмите на ось радара, чтобы посмотреть навыки направления.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="prof-section-head">
+          <h2>Навыки</h2>
+          {% if user == owner %}
+            <a href="{% url 'accounts:skills' %}" class="btn-outline btn-sm">Изменить навыки</a>
+          {% endif %}
+        </div>
+        {% include 'accounts/_skills.html' with skills=skills %}
+      </div>
+    </div>
+
+    <div role="tabpanel"
+         id="projects"
+         data-prof-panel="projects"
+         aria-labelledby="prof-tab-projects"
+         hidden="until-found">
+      <div class="prof-panel-inner">
+        <h2>Проекты автора</h2>
+        <div class="card-grid">
+          {% for project in projects %}
+            <div class="card">
+              {% if project.image %}
+                <img src="{{ project.image.url }}" alt="{{ project.title }}" loading="lazy" decoding="async">
+              {% endif %}
+              <h3><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h3>
+              {% if project.author_id != owner.id %}
+                <p><span class="badge">Участник команды</span></p>
+              {% endif %}
+              <p class="meta">Голосов: {{ project.votes_count }}</p>
+            </div>
+          {% empty %}
+            <p>Пока нет опубликованных проектов.</p>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div role="tabpanel"
+         id="portfolio"
+         data-prof-panel="portfolio"
+         aria-labelledby="prof-tab-portfolio"
+         hidden="until-found">
+      <div class="prof-panel-inner">
+        <div class="prof-section-head">
+          <h2>Мини-портфолио</h2>
+          {% if user == owner %}
+            <a href="{% url 'accounts:portfolio' %}" class="btn-outline btn-sm">Управлять мини-портфолио</a>
+          {% endif %}
+        </div>
+        <div class="card-grid">
+          {% for item in portfolio_items %}
+            <div class="card">
+              <p><span class="badge">{{ item.get_kind_display }}</span> · {{ item.year }}</p>
+              <h3>{{ item.title }}</h3>
+              {% if item.description %}<p>{{ item.description|linebreaksbr }}</p>{% endif %}
+              {% if item.url %}
+                <p>
+                  <a href="{{ item.url }}" target="_blank" rel="nofollow noopener noreferrer">Открыть ссылку ({{ item.url_domain }}) ↗</a>
+                </p>
+              {% endif %}
+              {% if user.is_authenticated and user != owner %}
+                <p class="meta"><a href="{% url 'core:report' 'portfolio_item' item.pk %}">Пожаловаться</a></p>
+              {% endif %}
+            </div>
+          {% empty %}
+            <p class="meta">Записей пока нет.</p>
+          {% endfor %}
+        </div>
+        {% if portfolio_items %}
+          <p class="meta" style="margin-top:12px;">Ссылки ведут на внешние сайты, за их содержание платформа не отвечает.
+             Не вводите там пароли и личные данные.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if mentored_projects %}
+      <div role="tabpanel"
+           id="mentor"
+           data-prof-panel="mentor"
+           aria-labelledby="prof-tab-mentor"
+           hidden="until-found">
+        <div class="prof-panel-inner">
+          <h2>Проекты под наставничеством</h2>
+          <div class="card-grid">
+            {% for project in mentored_projects %}
+              <div class="card">
+                <p><span class="badge badge-pending">Наставник</span></p>
+                <h3><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h3>
+                <p class="meta">Голосов: {{ project.votes_count }}</p>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    {% endif %}
+
+    <div role="tabpanel"
+         id="wall"
+         data-prof-panel="wall"
+         aria-labelledby="prof-tab-wall"
+         hidden="until-found">
+      <div class="prof-panel-inner">
+        <h2>Комментарии ({{ wall_comments|length }})</h2>
+
+        {% if user.is_authenticated %}
+          {% if profile.allow_comments %}
+            <form method="post" action="{% url 'accounts:wall_create' owner.pk %}">
+              {% csrf_token %}
+              {{ wall_form.as_p }}
+              <button type="submit" class="btn btn-sm">Отправить</button>
+            </form>
+          {% else %}
+            <p class="meta">Владелец отключил комментарии в профиле.</p>
+          {% endif %}
+        {% else %}
+          <p><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы оставить комментарий.</p>
+        {% endif %}
+
+        {% for comment in wall_comments %}
+          <div class="comment" id="wall-c{{ comment.pk }}">
+            <p>
+              <a href="{% url 'accounts:profile' comment.author.id %}">{{ comment.author.username }}</a>
+              | {{ comment.created_at|date:"d.m.Y H:i" }}
+              {% if comment.edited_at %}<span class="meta">(изменён)</span>{% endif %}
+            </p>
+            <p>{{ comment.text|linebreaksbr }}</p>
+
+            {% if comment.editable %}
+              <a href="{% url 'accounts:wall_edit' comment.pk %}">Изменить</a>
+            {% endif %}
+            {% if user == comment.author or user == owner or perms.core.moderate_content %}
+              <form method="post" action="{% url 'accounts:wall_delete' comment.pk %}" style="display:inline"
+                    onsubmit="return confirm('Удалить комментарий?');">
+                {% csrf_token %}
+                <button type="submit" class="btn-outline btn-small">Удалить</button>
+              </form>
+            {% endif %}
+            {% if user.is_authenticated and user != comment.author %}
+              <a href="{% url 'core:report' 'profile_comment' comment.pk %}">Пожаловаться</a>
+            {% endif %}
+          </div>
+        {% empty %}
+          <p class="meta">Комментариев пока нет.</p>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block extra_js %}
+  <dialog id="prof-pass-dialog" class="prof-pass-dialog" aria-labelledby="prof-pass-title">
+    <div class="prof-pass-head">
+      <div>
+        <span class="prof-kicker">PILOT PASS // КАРТОЧКА-ПРОПУСК</span>
+        <h2 id="prof-pass-title" style="margin:2px 0 0; font-size:1.1rem;">Пропуск участника {{ owner.username }}</h2>
+      </div>
+      <button type="button" class="psys-ctrl-btn" id="prof-pass-close" aria-label="Закрыть">✕</button>
+    </div>
+    <div class="prof-pass-canvas-wrap">
+      <canvas id="prof-pass-canvas" class="prof-pass-canvas" width="820" height="470"></canvas>
+    </div>
+    <div class="prof-pass-actions">
+      <button type="button" class="btn btn-sm" id="prof-pass-download">⬇ Скачать PNG</button>
+      <button type="button" class="btn-outline btn-sm" id="prof-pass-copy">Копировать ссылку</button>
+      <span class="meta" id="prof-pass-status"></span>
+    </div>
+  </dialog>
+
+  {{ radar_payload|json_script:"prof-radar-data" }}
+  {{ passport_data|json_script:"prof-passport-data" }}
+  <script src="{% static 'js/profile-menu.js' %}?v=4" defer></script>
 {% endblock %}

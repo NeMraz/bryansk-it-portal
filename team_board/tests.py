@@ -218,3 +218,62 @@ class TeamBoardRegressionTests(TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Response.objects.filter(post=post).exists())
+
+
+class TeamPostSkillMatchingTests(TestCase):
+    def test_skill_filter_and_match_mine(self):
+        from accounts.models import Skill, UserSkill
+
+        py_skill, _ = Skill.objects.get_or_create(name="Python", defaults={"category": "language"})
+        unity_skill, _ = Skill.objects.get_or_create(name="Unity", defaults={"category": "tech"})
+
+        owner = make_user("skill_post_owner")
+        candidate = make_user("skill_post_candidate")
+        UserSkill.objects.create(user=candidate, skill=py_skill)
+
+        self.client.force_login(owner)
+        create_resp = self.client.post(
+            reverse("team_board:create"),
+            {
+                "title": "Ищем Python-разработчика",
+                "looking_for": "Бэкенд на Django",
+                "description": "Помочь с API",
+                "skills": [py_skill.pk],
+            },
+        )
+        self.assertEqual(create_resp.status_code, 302)
+        py_post = TeamPost.objects.get(title="Ищем Python-разработчика")
+        py_post.status = TeamPost.Status.APPROVED
+        py_post.save()
+
+        unity_post = make_post(owner, title="Нужен Unity-геймдизайнер")
+        unity_post.skills.add(unity_skill)
+
+        # Фильтр ?skill=
+        by_skill = self.client.get(reverse("team_board:list"), {"skill": py_skill.pk})
+        self.assertContains(by_skill, py_post.title)
+        self.assertNotContains(by_skill, unity_post.title)
+
+        # Фильтр ?match=1 по навыкам текущего пользователя
+        self.client.force_login(candidate)
+        matched = self.client.get(reverse("team_board:list"), {"match": "1"})
+        self.assertContains(matched, py_post.title)
+        self.assertNotContains(matched, unity_post.title)
+
+    def test_team_list_renders_star_system_payload(self):
+        from accounts.models import Skill
+
+        owner = make_user("team_star_owner")
+        sk, _ = Skill.objects.get_or_create(name="Django", defaults={"category": "tech"})
+        post = make_post(owner, title="Космическая команда")
+        post.skills.add(sk)
+        pending = make_post(owner, approved=False, title="Скрытый набор")
+
+        resp = self.client.get(reverse("team_board:list"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'id="team-star-canvas"')
+        self.assertContains(resp, "Звёздная система команд")
+        payload = resp.context["star_system_data"]
+        titles = [s["title"] for s in payload["stars"]]
+        self.assertIn("Космическая команда", titles)
+        self.assertNotIn(pending.title, titles)

@@ -1,9 +1,5 @@
 import secrets
 
-from django.db.models import Count, Q
-from portfolio.models import Project, ProjectMember, Vote
-
-
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth import views as auth_views
@@ -11,8 +7,8 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Count
 from django.db import transaction
+from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
@@ -21,18 +17,58 @@ from django.utils.crypto import get_random_string
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from core.editing import EDIT_WINDOW_MINUTES, can_edit, mark_editable
-from core.notifications import notify
-from core.throttle import too_many
 from core.decorators import perm_required
+from core.editing import EDIT_WINDOW_MINUTES, can_edit, mark_editable
+from core.images import delete_stored_file
 from core.models import AuditLog
-from portfolio.models import Project, Vote
-from core.roles import MANAGE_EVENTS, MODERATE, RESET_PASSWORDS
+from core.notifications import notify
+from core.roles import MANAGE_EVENTS, MODERATE, RESET_PASSWORDS, is_mentor
+from core.throttle import too_many
+from portfolio.models import Project, ProjectMember, Vote
 
 from .forms import (PortfolioItemForm, ProfileForm, RegisterForm, SkillForm,
                     WallCommentForm)
-from .models import PortfolioItem, Profile, ProfileComment, UserSkill
+from .models import PortfolioItem, Profile, ProfileComment, Skill, UserSkill
 from .stats import profile_stats
+
+
+RADAR_AXIS_LABELS = {
+    Skill.Category.LANGUAGE: "Языки",
+    Skill.Category.TECH: "Технологии",
+    Skill.Category.HARDWARE: "Железо / IoT",
+    Skill.Category.DESIGN: "Дизайн",
+    Skill.Category.OTHER: "Управление",
+}
+
+LEVEL_WEIGHTS = {
+    UserSkill.Level.BEGINNER: 1,
+    UserSkill.Level.INTERMEDIATE: 2,
+    UserSkill.Level.ADVANCED: 3,
+}
+
+
+def _build_skill_radar(user):
+    """Формирует данные для 5-осевого радара компетенций участника."""
+    by_cat = {cat: [] for cat, _ in Skill.Category.choices}
+    for us in user.skills.select_related("skill"):
+        by_cat.setdefault(us.skill.category, []).append(us)
+
+    axes = []
+    for cat, _ in Skill.Category.choices:
+        items = by_cat.get(cat, [])
+        raw = sum(LEVEL_WEIGHTS.get(us.level, 1) for us in items)
+        score = min(100, round(raw / 9 * 100)) if raw else 0
+        axes.append({
+            "id": cat,
+            "label": RADAR_AXIS_LABELS.get(cat, cat),
+            "score": score,
+            "count": len(items),
+            "skills": [
+                {"name": us.skill.name, "level": us.get_level_display()}
+                for us in items
+            ],
+        })
+    return axes
 
 
 def register(request):
@@ -78,17 +114,61 @@ def profile_detail(request, user_id):
     wall_comments = mark_editable(
         list(owner.wall_comments.select_related('author')[:30]), request.user
     )
+    owner_is_mentor = is_mentor(owner)
+    mentored_projects = (
+        owner.mentored_projects.filter(status=Project.Status.APPROVED)
+        .annotate(votes_count=Count('votes', distinct=True))
+        .order_by('-created_at')
+        if owner_is_mentor
+        else Project.objects.none()
+    )
+    user_skills = list(owner.skills.select_related('skill'))
+    owner_radar = _build_skill_radar(owner)
+    viewer_radar = (
+        _build_skill_radar(request.user)
+        if request.user.is_authenticated and request.user != owner
+        else None
+    )
+    radar_payload = {
+        "axes": owner_radar,
+        "viewer": viewer_radar,
+        "viewer_name": request.user.username if viewer_radar else "",
+    }
+    passport_data = {
+        "username": owner.username,
+        "initial": owner.username[:1].upper(),
+        "avatar_url": profile.avatar.url if profile.avatar else "",
+        "role": "Наставник" if owner_is_mentor else "Участник",
+        "city": profile.city or "Брянск",
+        "school": profile.school or "IT-Брянск",
+        "joined": owner.date_joined.strftime("%m.%Y"),
+        "profile_url": request.build_absolute_uri(
+            reverse("accounts:profile", args=[owner.pk])
+        ),
+        "badges": [f"{emoji} {name}" for emoji, name in badges[:3]],
+        "skills": [us.skill.name for us in user_skills[:6]],
+        "stats": [
+            {"label": "Проекты", "value": stats["projects"]},
+            {"label": "В командах", "value": stats["teams"]},
+            {"label": "Голоса", "value": stats["votes_received"]},
+            {"label": "Навыки", "value": stats["skills"]},
+        ],
+    }
     return render(request, 'accounts/profile.html', {
         'owner': owner,
         'profile': profile,
         'projects': projects,
+        'mentored_projects': mentored_projects,
+        'owner_is_mentor': owner_is_mentor,
         'stats': stats,
         'stat_items': stat_items,
         'badges': badges,
-        'skills': owner.skills.select_related('skill'),
+        'skills': user_skills,
         'portfolio_items': owner.portfolio_items.all(),
         'wall_comments': wall_comments,
         'wall_form': WallCommentForm(),
+        'radar_payload': radar_payload,
+        'passport_data': passport_data,
     })
 
 @login_required
@@ -96,9 +176,14 @@ def profile_edit(request):
     """Позволить вошедшему пользователю редактировать собственный профиль."""
     profile, _ = Profile.objects.get_or_create(user=request.user)
     if request.method == "POST":
+        old_avatar_name = profile.avatar.name if profile.avatar else ""
+        old_storage = profile.avatar.storage if profile.avatar else None
         form = ProfileForm(request.POST, request.FILES, instance=profile)
         if form.is_valid():
-            form.save()
+            updated = form.save()
+            new_avatar_name = updated.avatar.name if updated.avatar else ""
+            if old_avatar_name and old_avatar_name != new_avatar_name:
+                delete_stored_file(old_storage, old_avatar_name)
             return redirect("accounts:profile", user_id=request.user.id)
     else:
         form = ProfileForm(instance=profile)

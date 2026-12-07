@@ -69,15 +69,15 @@ def find_reportable(kind, pk, user):
             post__status=TeamPost.Status.APPROVED,
         )
         if obj.post.author != user:
-            if kind == 'team_application':
-                obj = get_object_or_404(
-                    ProjectMember.objects.select_related('project'),
-                    pk=pk,
-                    status__in=[ProjectMember.Status.APPLIED, ProjectMember.Status.REJECTED],
-                )
-                if obj.project.author != user:   # заявку видит только автор проекта
-                    raise Http404
-                return obj
+            raise Http404
+        return obj
+    if kind == 'team_application':
+        obj = get_object_or_404(
+            ProjectMember.objects.select_related('project'),
+            pk=pk,
+            status__in=[ProjectMember.Status.APPLIED, ProjectMember.Status.REJECTED],
+        )
+        if obj.project.author != user:   # заявку видит только автор проекта
             raise Http404
         return obj
     if kind == 'portfolio_item':

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load markdown_extras %}
 
 {% block title %}Проверка: {{ post.title }} · IT-Брянск{% endblock %}
 
@@ -6,7 +7,7 @@
   <h1>Проверка: {{ post.title }}</h1>
   <p class="meta">Автор: {{ post.author.username }} | Статус сейчас: <b>{{ post.get_status_display }}</b></p>
   <p><b>Ищем:</b> {{ post.looking_for }}</p>
-  <div>{{ post.description|linebreaks }}</div>
+  <div class="card" style="margin:12px 0;">{{ post.description|markdown_safe }}</div>
 
   <hr>
   <form method="post">

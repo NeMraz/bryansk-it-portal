@@ -70,8 +70,61 @@
         <label for="invite-username">Логин пользователя</label>
         <input id="invite-username" type="text" name="username" maxlength="150" required>
       </p>
-      <button type="submit">Пригласить</button>
+      <button type="submit" class="btn btn-sm">Пригласить</button>
     </form>
+
+    {% if recommended_users %}
+      <h2>Рекомендованные участники по стеку</h2>
+      <p class="meta">Подобраны по навыкам из объявлений проекта и тегам.</p>
+      <ul class="team-list">
+        {% for rec in recommended_users %}
+          <li>
+            <div>
+              <a href="{% url 'accounts:profile' rec.user.id %}"><b>{{ rec.user.username }}</b></a>
+              <span class="meta">
+                {% for us in rec.skills %}
+                  · {{ us.skill.name }} ({{ us.get_level_display }}){% if not forloop.last %}{% endif %}
+                {% endfor %}
+              </span>
+            </div>
+            <form method="post" action="{% url 'portfolio:team_invite' project.pk %}" style="display:inline">
+              {% csrf_token %}
+              <input type="hidden" name="username" value="{{ rec.user.username }}">
+              <button type="submit" class="btn-outline btn-small"{% if not free_slots %} disabled{% endif %}>Пригласить</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    <h2>Наставник проекта</h2>
+    {% if project.mentor %}
+      <p>
+        Текущий наставник:
+        <a href="{% url 'accounts:profile' project.mentor.id %}"><b>{{ project.mentor.username }}</b></a>
+        <span class="badge badge-pending">Наставник</span>
+      </p>
+      <form method="post" action="{% url 'portfolio:team_set_mentor' project.pk %}" class="inline-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="remove">
+        <button type="submit" class="btn-outline btn-sm">Открепить наставника</button>
+      </form>
+    {% else %}
+      <p class="meta">Наставник помогает команде советами в чате и может закреплять сообщения.</p>
+      <form method="post" action="{% url 'portfolio:team_set_mentor' project.pk %}">
+        {% csrf_token %}
+        <div class="form-group">
+          <label for="mentor-username">Логин наставника (из группы «Наставники»)</label>
+          <input id="mentor-username" type="text" name="username" list="mentor-list" maxlength="150" required>
+          <datalist id="mentor-list">
+            {% for m in available_mentors %}
+              <option value="{{ m.username }}"></option>
+            {% endfor %}
+          </datalist>
+        </div>
+        <button type="submit" class="btn btn-sm">Прикрепить наставника</button>
+      </form>
+    {% endif %}
   {% else %}
     <p class="meta">Приглашать и принимать заявки можно после публикации проекта.</p>
   {% endif %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load markdown_extras %}
 
 {% block title %}Проверка: {{ project.title }} · IT-Брянск{% endblock %}
 
@@ -10,9 +11,9 @@
   </p>
 
   {% if project.image %}
-    <img src="{{ project.image.url }}" alt="{{ project.title }}" style="max-width:480px; margin:12px 0;">
+    <img src="{{ project.image.url }}" alt="{{ project.title }}" decoding="async" style="max-width:480px; margin:12px 0;">
   {% endif %}
-  <p>{{ project.description|linebreaks }}</p>
+  <div class="card" style="margin:12px 0;">{{ project.description|markdown_safe }}</div>
   {% if project.github_url %}<p>GitHub: {{ project.github_url }}</p>{% endif %}
   {% if project.demo_url %}<p>Демо: {{ project.demo_url }}</p>{% endif %}
   <p>

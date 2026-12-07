@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}{% if q %}Поиск: {{ q }}{% else %}Поиск по порталу{% endif %} · IT-Брянск{% endblock %}
+
+{% block content %}
+  <div class="section-head">
+    <div>
+      <span class="section-head-kicker">FTS5 // МГНОВЕННЫЙ ПОИСК</span>
+      <h1>Поиск по порталу</h1>
+    </div>
+  </div>
+
+  <form method="get" action="{% url 'search' %}">
+    <input type="text" name="q" value="{{ q }}"
+           placeholder="Проект, навык, команда, событие или участник…" maxlength="100" autofocus>
+    <select name="kind">
+      {% for val, label in kind_choices %}
+        <option value="{{ val }}" {% if val == kind %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn">Найти</button>
+    {% if q or kind %}
+      <a href="{% url 'search' %}" class="btn-ghost">Сбросить</a>
+    {% endif %}
+  </form>
+
+  {% if q %}
+    <p class="meta">Найдено результатов: <b>{{ results|length }}</b></p>
+    <div class="chat-directory">
+      {% for item in results %}
+        <a href="{{ item.url }}" class="chat-directory-card">
+          <div class="chat-directory-body">
+            <div class="chat-directory-top">
+              <span class="badge badge-approved">{{ item.kind_label }}</span>
+              <h3>{{ item.title }}</h3>
+            </div>
+            {% if item.snippet %}
+              <p class="chat-directory-preview">{{ item.snippet }}</p>
+            {% endif %}
+          </div>
+          <span class="btn-outline btn-sm">Открыть →</span>
+        </a>
+      {% empty %}
+        <div class="empty">
+          <p>По запросу «{{ q }}» ничего не найдено.</p>
+          <p class="meta">Попробуйте другое слово или снимите фильтр категории.</p>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="status">
+      <p>Ищите сразу по опубликованным проектам, объявлениям команд, событиям афиши, участникам и навыкам.</p>
+    </div>
+  {% endif %}
+{% endblock %}

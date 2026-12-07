@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 from django.urls import reverse
 from django.utils import timezone
@@ -47,3 +48,35 @@ class Event(models.Model):
     def is_past(self):
         """Проверяет, прошло ли событие."""
         return self.starts_at < timezone.now()
+
+
+class EventAttendance(models.Model):
+    """Отметка «Пойду» на опубликованное событие афиши."""
+
+    event = models.ForeignKey(
+        Event,
+        on_delete=models.CASCADE,
+        related_name="attendances",
+        verbose_name="Событие",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="event_attendances",
+        verbose_name="Участник",
+    )
+    created_at = models.DateTimeField("Дата", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Участник события"
+        verbose_name_plural = "Участники событий"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["event", "user"],
+                name="unique_event_attendance",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user.username} -> {self.event.title}"

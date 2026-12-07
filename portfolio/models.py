@@ -3,7 +3,7 @@ from django.db import models
 from django.urls import reverse
 from django.utils import timezone
 
-from core.validators import validate_image_size
+from core.validators import validate_http_url, validate_image_size
 
 
 class Tag(models.Model):
@@ -66,6 +66,14 @@ class Project(models.Model):
         max_length=20,
         choices=Stage.choices,
         default=Stage.IN_PROGRESS,
+    )
+    mentor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="mentored_projects",
+        verbose_name="Наставник",
     )
     moderator_comment = models.TextField("Комментарий модератора", blank=True)
     moderated_at = models.DateTimeField("Дата проверки", null=True, blank=True)
@@ -270,3 +278,144 @@ class ChatMessage(models.Model):
         self.deleted_by = user
         self.is_pinned = False
         self.save(update_fields=['deleted_at', 'deleted_by', 'is_pinned'])
+
+
+class ProjectUpdate(models.Model):
+    """Запись в дневнике разработки (чекпоинт прогресса по проекту)."""
+
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name="updates",
+        verbose_name="Проект",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="project_updates",
+        verbose_name="Автор записи",
+    )
+    title = models.CharField("Заголовок чекпоинта", max_length=120)
+    body = models.TextField("Что сделали", max_length=1000)
+    link = models.URLField(
+        "Ссылка на релиз или коммит",
+        blank=True,
+        validators=[validate_http_url],
+    )
+    image = models.ImageField(
+        "Скриншот",
+        upload_to="project_updates/",
+        blank=True,
+        validators=[validate_image_size],
+    )
+    created_at = models.DateTimeField("Дата", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Запись дневника разработки"
+        verbose_name_plural = "Дневники разработки"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.project.title}: {self.title}"
+
+
+class MentorReview(models.Model):
+    """Экспертная рецензия наставника на опубликованный проект."""
+
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name="mentor_reviews",
+        verbose_name="Проект",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="mentor_reviews",
+        verbose_name="Наставник",
+    )
+    summary = models.CharField("Краткий вердикт", max_length=140)
+    strengths = models.TextField("Что получилось хорошо", max_length=800)
+    recommendations = models.TextField("Рекомендации к развитию", max_length=800)
+    created_at = models.DateTimeField("Дата", auto_now_add=True)
+    updated_at = models.DateTimeField("Обновлено", auto_now=True)
+
+    class Meta:
+        verbose_name = "Рецензия наставника"
+        verbose_name_plural = "Рецензии наставников"
+        ordering = ["-updated_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "author"],
+                name="unique_mentor_review",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.author.username} -> {self.project.title}"
+
+
+class BoardTask(models.Model):
+    """Задача команды проекта на орбитальной канбан-доске."""
+
+    class Column(models.TextChoices):
+        TODO = "todo", "Очередь"
+        DOING = "doing", "В работе"
+        DONE = "done", "Готово"
+
+    class Priority(models.TextChoices):
+        NORMAL = "normal", "Обычный"
+        HIGH = "high", "Срочно"
+
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name="board_tasks",
+        verbose_name="Проект",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="created_board_tasks",
+        verbose_name="Постановщик",
+    )
+    assignee = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="assigned_board_tasks",
+        verbose_name="Исполнитель",
+    )
+    title = models.CharField("Задача", max_length=120)
+    details = models.TextField("Подробности", max_length=600, blank=True)
+    column = models.CharField(
+        "Колонка",
+        max_length=16,
+        choices=Column.choices,
+        default=Column.TODO,
+    )
+    priority = models.CharField(
+        "Приоритет",
+        max_length=16,
+        choices=Priority.choices,
+        default=Priority.NORMAL,
+    )
+    devlog_entry = models.ForeignKey(
+        ProjectUpdate,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="source_tasks",
+        verbose_name="Запись в девлоге",
+    )
+    created_at = models.DateTimeField("Создана", auto_now_add=True)
+    updated_at = models.DateTimeField("Обновлена", auto_now=True)
+
+    class Meta:
+        verbose_name = "Задача команды"
+        verbose_name_plural = "Задачи команд"
+        ordering = ["priority", "-updated_at", "-id"]
+
+    def __str__(self):
+        return f"{self.project.title}: {self.title}"
