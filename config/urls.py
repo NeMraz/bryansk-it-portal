@@ -3,8 +3,9 @@ import os
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
 from django.views.generic import TemplateView
+from django.views.static import serve
 
 admin_url = os.environ.get("DJANGO_ADMIN_URL", "admin/").strip("/")
 if not admin_url or any(part in {".", ".."} for part in admin_url.split("/")):
@@ -30,3 +31,11 @@ urlpatterns = [
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+elif os.environ.get("DJANGO_SERVE_MEDIA") == "1":
+    urlpatterns += [
+        re_path(
+            r"^media/(?P<path>.*)$",
+            serve,
+            {"document_root": settings.MEDIA_ROOT},
+        ),
+    ]

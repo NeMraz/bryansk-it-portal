@@ -1206,3 +1206,44 @@ class SchoolsAtlasTests(TestCase):
 
         by_skill = self.client.get(reverse("schools"), {"q": "Python"})
         self.assertEqual([c["name"] for c in by_skill.context["centers"]], ["IT-Куб Брянск"])
+
+
+class AmveraDeployTests(SimpleTestCase):
+    def test_amvera_env_creates_and_reuses_persistent_secret_key(self):
+        from deploy.amvera_start import ensure_amvera_env
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            env_patch = {
+                "DJANGO_DATA_DIR": tmp_dir,
+                "DJANGO_SECRET_KEY": "",
+                "DJANGO_AMVERA": "",
+                "DJANGO_SERVE_MEDIA": "",
+                "DJANGO_SETTINGS_MODULE": "",
+                "DJANGO_CHAT_ENABLED": "",
+            }
+            with mock.patch.dict(os.environ, env_patch, clear=False):
+                os.environ.pop("DJANGO_SECRET_KEY", None)
+                os.environ.pop("DJANGO_AMVERA", None)
+                os.environ.pop("DJANGO_SERVE_MEDIA", None)
+                os.environ.pop("DJANGO_SETTINGS_MODULE", None)
+                os.environ.pop("DJANGO_CHAT_ENABLED", None)
+
+                ensure_amvera_env()
+                first_secret = os.environ["DJANGO_SECRET_KEY"]
+                self.assertGreaterEqual(len(first_secret), 50)
+                self.assertEqual(os.environ["DJANGO_AMVERA"], "1")
+                self.assertEqual(os.environ["DJANGO_SERVE_MEDIA"], "1")
+                self.assertEqual(os.environ["DJANGO_SETTINGS_MODULE"], "config.settings_prod")
+                self.assertEqual(os.environ["DJANGO_CHAT_ENABLED"], "1")
+                self.assertTrue((Path(tmp_dir) / "media").is_dir())
+                self.assertTrue((Path(tmp_dir) / ".secret_key").is_file())
+
+                os.environ.pop("DJANGO_SECRET_KEY", None)
+                ensure_amvera_env()
+                self.assertEqual(os.environ["DJANGO_SECRET_KEY"], first_secret)
+
+    def test_amvera_yaml_points_to_persistence_and_entrypoint(self):
+        amvera_cfg = (Path(__file__).resolve().parent.parent / "amvera.yml").read_text(encoding="utf-8")
+        self.assertIn("persistenceMount: /data", amvera_cfg)
+        self.assertIn("containerPort: 8000", amvera_cfg)
+        self.assertIn("python deploy/amvera_start.py", amvera_cfg)

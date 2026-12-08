@@ -10,10 +10,15 @@ from .settings import *  # noqa: E402, F403
 
 DEBUG = False
 
-if not ALLOWED_HOSTS:  # noqa: F405
+if os.environ.get("DJANGO_AMVERA") == "1":
+    if not ALLOWED_HOSTS:  # noqa: F405
+        ALLOWED_HOSTS = [".amvera.io", "localhost", "127.0.0.1"]  # noqa: F405
+    if not CSRF_TRUSTED_ORIGINS:  # noqa: F405
+        CSRF_TRUSTED_ORIGINS = ["https://*.amvera.io"]  # noqa: F405
+elif not ALLOWED_HOSTS:  # noqa: F405
     raise RuntimeError("Для production задайте DJANGO_ALLOWED_HOSTS (через запятую).")
 
-SECURE_SSL_REDIRECT = True
+SECURE_SSL_REDIRECT = os.environ.get("DJANGO_SSL_REDIRECT", "1") == "1"
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", "31536000"))

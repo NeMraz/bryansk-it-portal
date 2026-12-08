@@ -192,6 +192,14 @@ python manage.py backup --output "D:\Backups\IT Portal" --keep 12
 проверьте конфигурацию командой `python manage.py check --deploy` (для отдачи статики
 без nginx установите `whitenoise` и запускайте через `gunicorn` / `waitress`).
 
+### Деплой в Amvera Cloud
+
+В репозитории уже подготовлены [amvera.yml](amvera.yml) и [deploy/amvera_start.py](deploy/amvera_start.py):
+- База данных `db.sqlite3`, папка загрузок `media/` и автогенерируемый `.secret_key` хранятся в постоянном томе `/data` (`persistenceMount: /data`).
+- Статика отдаётся через WhiteNoise, а загрузки `/media/` — при `DJANGO_SERVE_MEDIA=1`.
+- При первом пустом запуске автоматически применяются миграции, собирается статика и загружаются демо-данные (`seed_demo --yes`, пароль демо-аккаунтов печатается в логах контейнера; отключить можно через `DJANGO_SEED_DEMO=0`).
+- Подключите GitHub-репозиторий `NeMraz/bryansk-it-portal` в панели Amvera и нажмите **Собрать** (при необходимости в разделе «Переменные» можно задать свой `DJANGO_SECRET_KEY` и свой домен в `DJANGO_ALLOWED_HOSTS` / `DJANGO_CSRF_TRUSTED_ORIGINS`).
+
 ### Почта и производительность чатов
 
 - **Почта (`EMAIL_BACKEND`) не подключена** намеренно: при регистрации учеников не
