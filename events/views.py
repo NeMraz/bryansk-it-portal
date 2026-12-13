@@ -125,17 +125,17 @@ def event_list(request):
     else:
         events = events.filter(starts_at__gte=now)
 
-    months = events.datetimes(
-        "starts_at",
-        "month",
-        order="DESC" if show_past else "ASC",
-    )
-
     event_type = request.GET.get("type", "")
     if event_type in Event.Type.values:
         events = events.filter(event_type=event_type)
     else:
         event_type = ""
+
+    months = events.datetimes(
+        "starts_at",
+        "month",
+        order="DESC" if show_past else "ASC",
+    )
 
     month = request.GET.get("month", "")
     if month:

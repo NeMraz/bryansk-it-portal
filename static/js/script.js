@@ -2,6 +2,7 @@
   /* ---------- Тема оформления ---------- */
   var html = document.documentElement;
   var themeButtons = document.querySelectorAll(".theme-toggle");
+  var compactThemeButtons = document.querySelectorAll("[data-theme-toggle-compact]");
 
   function applyTheme(theme) {
     html.setAttribute("data-theme", theme);
@@ -9,17 +10,21 @@
       localStorage.setItem("theme", theme);
     } catch (e) {}
     var isDark = theme === "dark";
+    var label = isDark ? "Переключить на светлую тему" : "Переключить на тёмную тему";
     themeButtons.forEach(function (btn) {
       btn.setAttribute("aria-pressed", isDark ? "true" : "false");
       btn.textContent = isDark ? "☀️ Тема" : "🌙 Тема";
-      btn.setAttribute(
-        "aria-label",
-        isDark ? "Переключить на светлую тему" : "Переключить на тёмную тему"
-      );
+      btn.setAttribute("aria-label", label);
+    });
+    compactThemeButtons.forEach(function (btn) {
+      btn.setAttribute("aria-pressed", isDark ? "true" : "false");
+      btn.textContent = isDark ? "☀️" : "🌙";
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
     });
   }
 
-  if (themeButtons.length) {
+  if (themeButtons.length || compactThemeButtons.length) {
     var stored = null;
     try {
       stored = localStorage.getItem("theme");
@@ -28,15 +33,92 @@
       window.matchMedia("(prefers-color-scheme: dark)").matches;
     applyTheme(stored || (prefersDark ? "dark" : "light"));
 
+    function onThemeToggleClick() {
+      applyTheme(html.getAttribute("data-theme") === "dark" ? "light" : "dark");
+    }
+
     themeButtons.forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        applyTheme(html.getAttribute("data-theme") === "dark" ? "light" : "dark");
-      });
+      btn.addEventListener("click", onThemeToggleClick);
+    });
+    compactThemeButtons.forEach(function (btn) {
+      btn.addEventListener("click", onThemeToggleClick);
     });
 
     window.addEventListener("storage", function (event) {
       if (event.key === "theme" && (event.newValue === "light" || event.newValue === "dark")) {
         applyTheme(event.newValue);
+      }
+    });
+  }
+
+  /* ---------- Переключатель космического перехода между вкладками ---------- */
+  var WARP_STORAGE_KEY = "it32:cosmic_warp";
+  var warpToggles = document.querySelectorAll("[data-warp-toggle]");
+  var warpCompactToggles = document.querySelectorAll("[data-warp-toggle-compact]");
+  var reducedMotionQuery = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function getWarpEnabled() {
+    if (reducedMotionQuery && reducedMotionQuery.matches) return false;
+    try {
+      return localStorage.getItem(WARP_STORAGE_KEY) !== "off";
+    } catch (e) {
+      return html.getAttribute("data-warp") !== "off";
+    }
+  }
+
+  function applyWarpState(enabled, persist) {
+    var on = !!enabled && !(reducedMotionQuery && reducedMotionQuery.matches);
+    html.setAttribute("data-warp", on ? "on" : "off");
+    if (persist) {
+      try {
+        localStorage.setItem(WARP_STORAGE_KEY, on ? "on" : "off");
+      } catch (e) {}
+    }
+    if (!on) {
+      try { sessionStorage.removeItem("it32:warp_jump"); } catch (e) {}
+    }
+    var tip = on
+      ? "Космический переход: Вкл (нажмите, чтобы отключить)"
+      : "Космический переход: Выкл (нажмите, чтобы включить)";
+
+    warpToggles.forEach(function (btn) {
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.classList.toggle("is-off", !on);
+      btn.setAttribute("title", tip);
+      btn.setAttribute("aria-label", tip);
+      if (btn.classList.contains("mbn-link")) {
+        btn.textContent = on ? "⚡ Космический переход: Вкл" : "⊘ Космический переход: Выкл";
+      } else {
+        btn.textContent = on ? "⚡ Варп" : "⊘ Варп";
+      }
+    });
+
+    warpCompactToggles.forEach(function (btn) {
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.classList.toggle("is-off", !on);
+      btn.textContent = on ? "⚡" : "⊘";
+      btn.setAttribute("title", tip);
+      btn.setAttribute("aria-label", tip);
+    });
+  }
+
+  if (warpToggles.length || warpCompactToggles.length) {
+    applyWarpState(getWarpEnabled(), false);
+
+    function onWarpToggleClick() {
+      applyWarpState(html.getAttribute("data-warp") === "off", true);
+    }
+
+    warpToggles.forEach(function (btn) {
+      btn.addEventListener("click", onWarpToggleClick);
+    });
+    warpCompactToggles.forEach(function (btn) {
+      btn.addEventListener("click", onWarpToggleClick);
+    });
+
+    window.addEventListener("storage", function (event) {
+      if (event.key === WARP_STORAGE_KEY) {
+        applyWarpState(event.newValue !== "off", false);
       }
     });
   }

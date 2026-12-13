@@ -7,11 +7,8 @@ app_name = "accounts"
 
 urlpatterns = [
     path("register/", views.register, name="register"),
-    path(
-        "login/",
-        auth_views.LoginView.as_view(template_name="accounts/login.html"),
-        name="login",
-    ),
+    path("verify-email/<str:token>/", views.verify_email, name="verify_email"),
+    path("login/", views.ThrottledLoginView.as_view(), name="login"),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
     path(
         "password/change/",
@@ -36,6 +33,8 @@ urlpatterns = [
     path('skills/', views.skills_manage, name='skills'),
     path('skills/<int:pk>/delete/', views.skill_delete, name='skill_delete'),
     path("profile/edit/", views.profile_edit, name="profile_edit"),
+    path("data/export/", views.data_export, name="data_export"),
+    path("delete/", views.delete_account, name="delete_account"),
     path("profile/<int:user_id>/", views.profile_detail, name="profile"),
     path('portfolio/', views.portfolio_manage, name='portfolio'),
     path('portfolio/<int:pk>/edit/', views.portfolio_edit, name='portfolio_edit'),

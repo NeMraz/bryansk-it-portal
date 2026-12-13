@@ -277,3 +277,154 @@ class TeamPostSkillMatchingTests(TestCase):
         titles = [s["title"] for s in payload["stars"]]
         self.assertIn("Космическая команда", titles)
         self.assertNotIn(pending.title, titles)
+
+
+class TeamPostEditAndContactsTests(TestCase):
+    def test_editing_post_preserves_pending_project_and_unpublished_event(self):
+        from core.factories import make_event, make_project
+        from portfolio.models import Project
+
+        author = make_user("post_keep_owner")
+        project = make_project(author, title="Проект перед правкой")
+        event = make_event(days=5, title="Событие перед снятием")
+        post = make_post(author, title="Ищем разработчика", project=project)
+        post.event = event
+        post.save(update_fields=["event"])
+
+        # Проект ушёл на повторную модерацию, событие сняли с публикации
+        project.status = Project.Status.PENDING
+        project.save(update_fields=["status"])
+        event.is_published = False
+        event.save(update_fields=["is_published"])
+
+        self.client.force_login(author)
+        edit_url = reverse("team_board:edit", args=[post.pk])
+        form_page = self.client.get(edit_url)
+        self.assertEqual(form_page.status_code, 200)
+        self.assertContains(form_page, project.title)
+        self.assertContains(form_page, event.title)
+
+        save_resp = self.client.post(
+            edit_url,
+            {
+                "title": "Ищем разработчика в проект",
+                "project": str(project.pk),
+                "event": str(event.pk),
+                "looking_for": "Python-разработчик",
+                "description": "Обновлённое описание без контактов",
+            },
+        )
+        self.assertEqual(save_resp.status_code, 302)
+        post.refresh_from_db()
+        self.assertEqual(post.project_id, project.pk)
+        self.assertEqual(post.event_id, event.pk)
+
+    def test_team_post_and_response_forms_reject_personal_contacts(self):
+        author = make_user("tb_contact_author")
+        responder = make_user("tb_contact_responder")
+        post = make_post(author, title="Открытый набор")
+
+        self.client.force_login(author)
+        post_resp = self.client.post(
+            reverse("team_board:create"),
+            {
+                "title": "Ищем участника",
+                "looking_for": "Дизайнер",
+                "description": "Пишите на kid@example.com",
+            },
+        )
+        self.assertEqual(post_resp.status_code, 200)
+        self.assertContains(post_resp, "личные контакты запрещены")
+
+        self.client.force_login(responder)
+        resp_reply = self.client.post(
+            reverse("team_board:respond", args=[post.pk]),
+            {"message": "Мой номер +7 910 123 45 67"},
+            follow=True,
+        )
+        self.assertEqual(resp_reply.status_code, 200)
+        self.assertContains(resp_reply, "личные контакты запрещены")
+        self.assertFalse(Response.objects.filter(post=post, author=responder).exists())
+
+    def test_moderate_post_forbids_self_moderation_and_logs_audit(self):
+        from core.models import AuditLog
+
+        mod = make_user("tb_mod_user")
+        mod.groups.add(Group.objects.get(name="Модераторы"))
+        own_post = make_post(mod, approved=False, title="Своё объявление")
+        other = make_user("tb_other_user")
+        other_post = make_post(other, approved=False, title="Чужое объявление")
+
+        self.client.force_login(mod)
+        self.assertEqual(
+            self.client.post(reverse("team_board:moderate", args=[own_post.pk]), {"action": "approve"}).status_code,
+            403,
+        )
+        own_post.refresh_from_db()
+        self.assertEqual(own_post.status, TeamPost.Status.PENDING)
+
+        ok = self.client.post(
+            reverse("team_board:moderate", args=[other_post.pk]),
+            {"action": "approve", "comment": "Ок"},
+        )
+        self.assertEqual(ok.status_code, 302)
+        self.assertTrue(
+            AuditLog.objects.filter(actor=mod, action="team_post_approved", target="Чужое объявление").exists()
+        )
+
+    def test_moderation_prefills_previous_comment_and_blocks_post_while_project_pending(self):
+        from core.factories import make_project
+        from portfolio.models import Project
+
+        author = make_user("tb_proj_author")
+        stranger = make_user("tb_stranger")
+        mod = make_user("tb_prefill_mod")
+        mod.groups.add(Group.objects.get(name="Модераторы"))
+
+        project = make_project(author, title="Проект для команды")
+        post = make_post(
+            author,
+            title="Набор в Проект для команды",
+            project=project,
+        )
+        post.moderator_comment = "Предыдущее замечание"
+        post.save(update_fields=["moderator_comment"])
+
+        # Модерация предзаполняет прошлый комментарий
+        self.client.force_login(mod)
+        mod_page = self.client.get(reverse("team_board:moderate", args=[post.pk]))
+        self.assertEqual(mod_page.status_code, 200)
+        self.assertContains(mod_page, "Предыдущее замечание")
+
+        # После ухода проекта в pending объявление скрывается и отклики блокируются
+        project.status = Project.Status.PENDING
+        project.save()
+
+        self.client.force_login(stranger)
+        self.assertNotContains(self.client.get(reverse("team_board:list")), post.title)
+        self.assertEqual(self.client.get(reverse("team_board:detail", args=[post.pk])).status_code, 404)
+        self.assertEqual(
+            self.client.post(reverse("team_board:respond", args=[post.pk]), {"message": "Возьмите меня"}).status_code,
+            404,
+        )
+        self.assertFalse(Response.objects.filter(post=post, author=stranger).exists())
+        self.assertNotContains(self.client.get(reverse("search"), {"q": "Набор"}), post.title)
+
+        # Владелец видит баннер о модерации проекта
+        self.client.force_login(author)
+        owner_view = self.client.get(reverse("team_board:detail", args=[post.pk]))
+        self.assertEqual(owner_view.status_code, 200)
+        self.assertContains(owner_view, "Связанный проект")
+        self.assertContains(owner_view, "приём откликов приостановлен")
+
+        # После возвращения проекта в approved всё снова открыто
+        project.status = Project.Status.APPROVED
+        project.save()
+        self.client.force_login(stranger)
+        self.assertEqual(self.client.get(reverse("team_board:detail", args=[post.pk])).status_code, 200)
+        ok_resp = self.client.post(
+            reverse("team_board:respond", args=[post.pk]),
+            {"message": "Теперь готов помочь"},
+        )
+        self.assertRedirects(ok_resp, post.get_absolute_url())
+        self.assertTrue(Response.objects.filter(post=post, author=stranger).exists())

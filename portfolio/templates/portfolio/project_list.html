@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static orbital_sigil %}
 
 {% block title %}Проекты · IT-Брянск{% endblock %}
 
@@ -35,9 +35,9 @@
   <div class="psys-topbar">
     <p class="meta" style="margin:0;">
       Сортировка:
-      {% if sort == "new" %}<b>Новые</b>{% else %}<a href="?{{ filter_query }}&amp;sort=new">Новые</a>{% endif %}
+      {% if sort == "new" %}<b>Новые</b>{% else %}<a href="?{% if filter_no_sort_query %}{{ filter_no_sort_query }}&amp;{% endif %}sort=new">Новые</a>{% endif %}
       |
-      {% if sort == "popular" %}<b>Популярные</b>{% else %}<a href="?{{ filter_query }}&amp;sort=popular">Популярные</a>{% endif %}
+      {% if sort == "popular" %}<b>Популярные</b>{% else %}<a href="?{% if filter_no_sort_query %}{{ filter_no_sort_query }}&amp;{% endif %}sort=popular">Популярные</a>{% endif %}
       {% if q or selected_tag or stage %}
         · Найдено проектов: <b>{{ page_obj.paginator.count }}</b>
       {% endif %}
@@ -64,11 +64,15 @@
     <div class="card-grid">
     {% for project in page_obj %}
       <div class="card">
-        {% if project.image %}
-          <img src="{{ project.image.url }}" alt="{{ project.title }}" loading="lazy" decoding="async">
-        {% endif %}
+        <div class="card-cover-slot" style="view-transition-name: proj-cover-{{ project.pk }};">
+          {% if project.image %}
+            <img src="{{ project.image.url }}" alt="{{ project.title }}" loading="lazy" decoding="async">
+          {% else %}
+            {% project_sigil project %}
+          {% endif %}
+        </div>
         <p><span class="badge stage-{{ project.stage }}">{{ project.get_stage_display }}</span></p>
-        <h2><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h2>
+        <h2 style="view-transition-name: proj-title-{{ project.pk }};"><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h2>
         <p>{{ project.description|truncatechars:150 }}</p>
         <p class="meta">
           Автор:

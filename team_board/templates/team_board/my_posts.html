@@ -13,6 +13,9 @@
         {{ post.get_status_display }}
         | {% if post.is_open %}Набор открыт{% else %}Набор закрыт{% endif %}
         | Откликов: {{ post.responses_count }}
+        {% if post.is_project_blocked %}
+          | Проект: {{ post.project.get_status_display|lower }} (отклики приостановлены)
+        {% endif %}
       </div>
       {% if post.status == "rejected" and post.moderator_comment %}
         <p>Причина отклонения: {{ post.moderator_comment }}</p>

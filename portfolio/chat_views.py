@@ -341,8 +341,8 @@ def chat_pin(request, pk, message_id):
 # ---------------------------------------------------------------- роли
 
 def owner_project(request, pk):
-    """Проект, у которого текущий пользователь создатель. Иначе 403."""
-    project = get_object_or_404(Project, pk=pk)
+    """Опубликованный проект, у которого текущий пользователь создатель. Иначе 403/404."""
+    project = get_object_or_404(Project, pk=pk, status=Project.Status.APPROVED)
     if project.author != request.user:
         raise PermissionDenied
     ensure_default_roles(project)

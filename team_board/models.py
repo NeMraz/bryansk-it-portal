@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 from django.urls import reverse
 
 
@@ -62,6 +63,21 @@ class TeamPost(models.Model):
 
     def get_absolute_url(self):
         return reverse("team_board:detail", args=[self.pk])
+
+    @property
+    def is_project_blocked(self):
+        """True, если привязанный проект снят с публикации (pending/rejected)."""
+        return bool(self.project_id and self.project.status != self.project.Status.APPROVED)
+
+    @classmethod
+    def visible_q(cls, prefix=""):
+        """Фильтр публично видимых объявлений (без привязки к скрытому проекту)."""
+        from portfolio.models import Project
+
+        return Q(**{f"{prefix}status": cls.Status.APPROVED}) & (
+            Q(**{f"{prefix}project__isnull": True})
+            | Q(**{f"{prefix}project__status": Project.Status.APPROVED})
+        )
 
 
 class Response(models.Model):

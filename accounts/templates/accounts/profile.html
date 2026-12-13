@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load static orbital_sigil %}
 
 {% block title %}{{ owner.username }} · IT-Брянск{% endblock %}
 
@@ -18,7 +18,7 @@
         {% if profile.avatar %}
           <img class="avatar prof-avatar" src="{{ profile.avatar.url }}" alt="Аватар" width="96" height="96" decoding="async">
         {% else %}
-          <div class="prof-avatar-monogram" aria-hidden="true">{{ owner.username|slice:":1"|upper }}</div>
+          <div class="prof-avatar-monogram" aria-hidden="true">{% user_sigil owner %}</div>
         {% endif %}
       </div>
 
@@ -35,10 +35,10 @@
 
         <div class="prof-meta-chips">
           <span class="prof-meta-chip">На платформе с {{ owner.date_joined|date:"F Y" }}</span>
-          {% if profile.city %}
+          {% if can_view_school_city and profile.city %}
             <span class="prof-meta-chip">{{ profile.city }}</span>
           {% endif %}
-          {% if profile.school %}
+          {% if can_view_school_city and profile.school %}
             <span class="prof-meta-chip">{{ profile.school }}</span>
           {% endif %}
         </div>
@@ -65,6 +65,8 @@
           {% if user == owner %}
             <a class="btn btn-sm" href="{% url 'accounts:profile_edit' %}">Редактировать профиль</a>
             <a class="btn-outline btn-sm prof-hero-btn-alt" href="{% url 'accounts:password_change' %}">Сменить пароль</a>
+          {% elif user.is_authenticated %}
+            <a class="btn-outline btn-sm prof-hero-btn-alt" href="{% url 'core:report' 'profile' profile.pk %}">Пожаловаться на профиль</a>
           {% endif %}
         </div>
       </div>
@@ -122,7 +124,7 @@
                 tabindex="-1"
                 data-prof-tab="wall">
           <span>Стена</span>
-          <span class="prof-tab-count">{{ wall_comments|length }}</span>
+          <span class="prof-tab-count">{{ wall_page.paginator.count }}</span>
         </button>
         <span class="prof-tab-glide" id="prof-tab-glide" aria-hidden="true"></span>
       </div>
@@ -145,11 +147,36 @@
 
         <div class="prof-bio-card">
           <div class="prof-bio-grid">
-            <p><b>Школа или центр:</b> {{ profile.school|default:"не указано" }}</p>
-            <p><b>Город:</b> {{ profile.city|default:"не указан" }}</p>
-            <p><b>Интересы:</b> {{ profile.interests|default:"не указаны" }}</p>
+            <p>
+              <b>Школа или центр:</b>
+              {% if can_view_school_city %}
+                {{ profile.school|default:"не указано" }}
+              {% else %}
+                <span class="meta">скрыто настройками приватности</span>
+              {% endif %}
+            </p>
+            <p>
+              <b>Город:</b>
+              {% if can_view_school_city %}
+                {{ profile.city|default:"не указан" }}
+              {% else %}
+                <span class="meta">скрыт настройками приватности</span>
+              {% endif %}
+            </p>
+            <p>
+              <b>Интересы:</b>
+              {% if can_view_bio %}
+                {{ profile.interests|default:"не указаны" }}
+              {% else %}
+                <span class="meta">скрыты настройками приватности</span>
+              {% endif %}
+            </p>
           </div>
-          <p class="prof-about-text"><b>О себе:</b> {{ profile.about|default:"пока пусто"|linebreaksbr }}</p>
+          {% if can_view_bio %}
+            <p class="prof-about-text"><b>О себе:</b> {{ profile.about|default:"пока пусто"|linebreaksbr }}</p>
+          {% else %}
+            <p class="prof-about-text meta"><b>О себе:</b> скрыто настройками приватности.</p>
+          {% endif %}
         </div>
 
         <div class="prof-radar-card" id="prof-radar-card">
@@ -227,28 +254,32 @@
             <a href="{% url 'accounts:portfolio' %}" class="btn-outline btn-sm">Управлять мини-портфолио</a>
           {% endif %}
         </div>
-        <div class="card-grid">
-          {% for item in portfolio_items %}
-            <div class="card">
-              <p><span class="badge">{{ item.get_kind_display }}</span> · {{ item.year }}</p>
-              <h3>{{ item.title }}</h3>
-              {% if item.description %}<p>{{ item.description|linebreaksbr }}</p>{% endif %}
-              {% if item.url %}
-                <p>
-                  <a href="{{ item.url }}" target="_blank" rel="nofollow noopener noreferrer">Открыть ссылку ({{ item.url_domain }}) ↗</a>
-                </p>
-              {% endif %}
-              {% if user.is_authenticated and user != owner %}
-                <p class="meta"><a href="{% url 'core:report' 'portfolio_item' item.pk %}">Пожаловаться</a></p>
-              {% endif %}
-            </div>
-          {% empty %}
-            <p class="meta">Записей пока нет.</p>
-          {% endfor %}
-        </div>
-        {% if portfolio_items %}
-          <p class="meta" style="margin-top:12px;">Ссылки ведут на внешние сайты, за их содержание платформа не отвечает.
-             Не вводите там пароли и личные данные.</p>
+        {% if can_view_portfolio %}
+          <div class="card-grid">
+            {% for item in portfolio_items %}
+              <div class="card">
+                <p><span class="badge">{{ item.get_kind_display }}</span> · {{ item.year }}</p>
+                <h3>{{ item.title }}</h3>
+                {% if item.description %}<p>{{ item.description|linebreaksbr }}</p>{% endif %}
+                {% if item.url %}
+                  <p>
+                    <a href="{{ item.url }}" target="_blank" rel="nofollow noopener noreferrer">Открыть ссылку ({{ item.url_domain }}) ↗</a>
+                  </p>
+                {% endif %}
+                {% if user.is_authenticated and user != owner %}
+                  <p class="meta"><a href="{% url 'core:report' 'portfolio_item' item.pk %}">Пожаловаться</a></p>
+                {% endif %}
+              </div>
+            {% empty %}
+              <p class="meta">Записей пока нет.</p>
+            {% endfor %}
+          </div>
+          {% if portfolio_items %}
+            <p class="meta" style="margin-top:12px;">Ссылки ведут на внешние сайты, за их содержание платформа не отвечает.
+               Не вводите там пароли и личные данные.</p>
+          {% endif %}
+        {% else %}
+          <p class="meta">Владелец скрыл мини-портфолио настройками приватности.</p>
         {% endif %}
       </div>
     </div>
@@ -280,48 +311,54 @@
          aria-labelledby="prof-tab-wall"
          hidden="until-found">
       <div class="prof-panel-inner">
-        <h2>Комментарии ({{ wall_comments|length }})</h2>
+        {% if can_view_wall %}
+          <h2>Комментарии ({{ wall_page.paginator.count }})</h2>
 
-        {% if user.is_authenticated %}
-          {% if profile.allow_comments %}
-            <form method="post" action="{% url 'accounts:wall_create' owner.pk %}">
-              {% csrf_token %}
-              {{ wall_form.as_p }}
-              <button type="submit" class="btn btn-sm">Отправить</button>
-            </form>
-          {% else %}
-            <p class="meta">Владелец отключил комментарии в профиле.</p>
-          {% endif %}
-        {% else %}
-          <p><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы оставить комментарий.</p>
-        {% endif %}
-
-        {% for comment in wall_comments %}
-          <div class="comment" id="wall-c{{ comment.pk }}">
-            <p>
-              <a href="{% url 'accounts:profile' comment.author.id %}">{{ comment.author.username }}</a>
-              | {{ comment.created_at|date:"d.m.Y H:i" }}
-              {% if comment.edited_at %}<span class="meta">(изменён)</span>{% endif %}
-            </p>
-            <p>{{ comment.text|linebreaksbr }}</p>
-
-            {% if comment.editable %}
-              <a href="{% url 'accounts:wall_edit' comment.pk %}">Изменить</a>
-            {% endif %}
-            {% if user == comment.author or user == owner or perms.core.moderate_content %}
-              <form method="post" action="{% url 'accounts:wall_delete' comment.pk %}" style="display:inline"
-                    onsubmit="return confirm('Удалить комментарий?');">
+          {% if user.is_authenticated %}
+            {% if profile.allow_comments %}
+              <form method="post" action="{% url 'accounts:wall_create' owner.pk %}">
                 {% csrf_token %}
-                <button type="submit" class="btn-outline btn-small">Удалить</button>
+                {{ wall_form.as_p }}
+                <button type="submit" class="btn btn-sm">Отправить</button>
               </form>
+            {% else %}
+              <p class="meta">Владелец отключил комментарии в профиле.</p>
             {% endif %}
-            {% if user.is_authenticated and user != comment.author %}
-              <a href="{% url 'core:report' 'profile_comment' comment.pk %}">Пожаловаться</a>
-            {% endif %}
-          </div>
-        {% empty %}
-          <p class="meta">Комментариев пока нет.</p>
-        {% endfor %}
+          {% else %}
+            <p><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы оставить комментарий.</p>
+          {% endif %}
+
+          {% for comment in wall_comments %}
+            <div class="comment" id="wall-c{{ comment.pk }}">
+              <p>
+                <a href="{% url 'accounts:profile' comment.author.id %}">{{ comment.author.username }}</a>
+                | {{ comment.created_at|date:"d.m.Y H:i" }}
+                {% if comment.edited_at %}<span class="meta">(изменён)</span>{% endif %}
+              </p>
+              <p>{{ comment.text|linebreaksbr }}</p>
+
+              {% if comment.editable %}
+                <a href="{% url 'accounts:wall_edit' comment.pk %}">Изменить</a>
+              {% endif %}
+              {% if user == comment.author or user == owner or perms.core.moderate_content %}
+                <form method="post" action="{% url 'accounts:wall_delete' comment.pk %}" style="display:inline"
+                      onsubmit="return confirm('Удалить комментарий?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn-outline btn-small">Удалить</button>
+                </form>
+              {% endif %}
+              {% if user.is_authenticated and user != comment.author %}
+                <a href="{% url 'core:report' 'profile_comment' comment.pk %}">Пожаловаться</a>
+              {% endif %}
+            </div>
+          {% empty %}
+            <p class="meta">Комментариев пока нет.</p>
+          {% endfor %}
+          {% include "includes/pagination.html" with page_obj=wall_page param_name="wpage" filter_query="" anchor="#wall" %}
+        {% else %}
+          <h2>Комментарии</h2>
+          <p class="meta">Владелец скрыл стену комментариев настройками приватности.</p>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -336,7 +373,7 @@
       </div>
       <button type="button" class="psys-ctrl-btn" id="prof-pass-close" aria-label="Закрыть">✕</button>
     </div>
-    <div class="prof-pass-canvas-wrap">
+    <div class="prof-pass-canvas-wrap" id="prof-pass-canvas-wrap">
       <canvas id="prof-pass-canvas" class="prof-pass-canvas" width="820" height="470"></canvas>
     </div>
     <div class="prof-pass-actions">

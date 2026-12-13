@@ -4,7 +4,7 @@
 
 {% block content %}
   <h1>Очередь модерации</h1>
-  <p>Ждут проверки: {{ projects|length }}</p>
+  <p>Ждут проверки: {{ page_obj.paginator.count }}</p>
 
   {% for project in projects %}
     <div class="card">
@@ -18,4 +18,6 @@
   {% empty %}
     <p>Очередь пуста.</p>
   {% endfor %}
+
+  {% include "includes/pagination.html" with filter_query="" %}
 {% endblock %}

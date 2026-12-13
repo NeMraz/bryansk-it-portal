@@ -1,15 +1,21 @@
+import json
 import secrets
 
+from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import login, logout
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.mail import send_mail
+from django.core.paginator import Paginator
+from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
@@ -23,11 +29,11 @@ from core.images import delete_stored_file
 from core.models import AuditLog
 from core.notifications import notify
 from core.roles import MANAGE_EVENTS, MODERATE, RESET_PASSWORDS, is_mentor
-from core.throttle import too_many
+from core.throttle import cache_count, client_ip, hit_rate_limit, too_many
 from portfolio.models import Project, ProjectMember, Vote
 
-from .forms import (PortfolioItemForm, ProfileForm, RegisterForm, SkillForm,
-                    WallCommentForm)
+from .forms import (DeleteAccountForm, PortfolioItemForm, ProfileForm,
+                    RegisterForm, SkillForm, WallCommentForm)
 from .models import PortfolioItem, Profile, ProfileComment, Skill, UserSkill
 from .stats import profile_stats
 
@@ -71,13 +77,140 @@ def _build_skill_radar(user):
     return axes
 
 
+class ThrottledLoginView(auth_views.LoginView):
+    """Вход с лимитами по IP и аккаунту, а также защитной CAPTCHA после 3 неудач."""
+
+    template_name = "accounts/login.html"
+    CAPTCHA_THRESHOLD = 3
+
+    def _keys(self, request):
+        ip = client_ip(request)
+        uname = (request.POST.get("username") or "").strip().lower()[:150]
+        return (
+            f"login-ip:{ip}",
+            f"login-user:{ip}:{uname}" if uname else "",
+            f"login-acct:{uname}" if uname else "",
+        )
+
+    def _is_locked(self, ip_key, user_key, acct_key):
+        return (
+            cache_count(ip_key) >= 25
+            or (user_key and cache_count(user_key) >= 8)
+            or (acct_key and cache_count(acct_key) >= 12)
+        )
+
+    def _needs_captcha(self, request):
+        ip = client_ip(request)
+        uname = (request.POST.get("username") or "").strip().lower()[:150]
+        if cache_count(f"login-ip:{ip}") >= self.CAPTCHA_THRESHOLD:
+            return True
+        if uname and cache_count(f"login-acct:{uname}") >= self.CAPTCHA_THRESHOLD:
+            return True
+        return False
+
+    def _ensure_captcha(self, request, rotate=False):
+        if rotate or "_login_captcha_ans" not in request.session:
+            rng = secrets.SystemRandom()
+            a, b = rng.randint(2, 9), rng.randint(2, 9)
+            request.session["_login_captcha_q"] = f"{a} + {b}"
+            request.session["_login_captcha_ans"] = str(a + b)
+        return request.session["_login_captcha_q"]
+
+    def _clear_captcha(self, request):
+        for k in ("_login_captcha_q", "_login_captcha_ans"):
+            request.session.pop(k, None)
+
+    def _record_failure(self, request):
+        ip_key, user_key, acct_key = self._keys(request)
+        hit_rate_limit(ip_key, limit=25, window_seconds=300)
+        if user_key:
+            hit_rate_limit(user_key, limit=8, window_seconds=300)
+        if acct_key:
+            hit_rate_limit(acct_key, limit=12, window_seconds=300)
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        if self._needs_captcha(self.request):
+            ctx["captcha_question"] = self._ensure_captcha(self.request)
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        ip_key, user_key, acct_key = self._keys(request)
+        if self._is_locked(ip_key, user_key, acct_key):
+            form = self.get_form()
+            form.add_error(None, "Слишком много попыток входа. Подождите 5 минут.")
+            return self.render_to_response(self.get_context_data(form=form), status=429)
+
+        if self._needs_captcha(request):
+            expected = str(request.session.get("_login_captcha_ans") or "")
+            answer = (request.POST.get("captcha_answer") or "").strip()
+            if not expected or answer != expected:
+                self._record_failure(request)
+                self._ensure_captcha(request, rotate=True)
+                form = self.get_form()
+                form.add_error(None, "Решите защитный пример, чтобы продолжить.")
+                return self.render_to_response(self.get_context_data(form=form))
+
+        return super().post(request, *args, **kwargs)
+
+    def form_invalid(self, form):
+        self._record_failure(self.request)
+        if self._needs_captcha(self.request):
+            self._ensure_captcha(self.request, rotate=True)
+        return super().form_invalid(form)
+
+    def form_valid(self, form):
+        _, user_key, acct_key = self._keys(self.request)
+        if user_key:
+            cache.delete(f"rl:{user_key}")
+        if acct_key:
+            cache.delete(f"rl:{acct_key}")
+        self._clear_captcha(self.request)
+        return super().form_valid(form)
+
+
 def register(request):
-    """Зарегистрировать пользователя и сразу создать его профиль."""
+    """Зарегистрировать пользователя с возрастной проверкой, антиспамом и подтверждением email (при SMTP)."""
     if request.method == "POST":
+        if hit_rate_limit(f"reg:{client_ip(request)}", limit=5, window_seconds=900):
+            form = RegisterForm(request.POST)
+            form.add_error(
+                None,
+                "Слишком много попыток регистрации с вашего адреса. Попробуйте через 15 минут.",
+            )
+            return render(request, "accounts/register.html", {"form": form}, status=429)
         form = RegisterForm(request.POST)
         if form.is_valid():
-            user = form.save()
-            Profile.objects.create(user=user)
+            require_email = getattr(settings, "EMAIL_VERIFICATION_REQUIRED", False)
+            user = form.save(commit=False)
+            if require_email and user.email:
+                user.is_active = False
+            user.save()
+            Profile.objects.create(
+                user=user,
+                birth_year=form.cleaned_data.get("birth_year"),
+                guardian_consent=bool(form.cleaned_data.get("guardian_consent")),
+            )
+            if require_email and user.email:
+                token = TimestampSigner(salt="accounts.verify_email").sign(
+                    f"{user.pk}:{user.email}"
+                )
+                verify_url = request.build_absolute_uri(
+                    reverse("accounts:verify_email", args=[token])
+                )
+                send_mail(
+                    "Подтверждение регистрации на платформе «IT-Брянск»",
+                    f"Здравствуйте, {user.username}!\n\n"
+                    f"Подтвердите аккаунт по ссылке (действует 24 часа):\n{verify_url}\n",
+                    settings.DEFAULT_FROM_EMAIL,
+                    [user.email],
+                    fail_silently=False,
+                )
+                messages.success(
+                    request,
+                    "Письмо для подтверждения регистрации отправлено на указанный email.",
+                )
+                return redirect("accounts:login")
             login(request, user)
             return redirect("accounts:profile", user_id=user.id)
     else:
@@ -85,10 +218,37 @@ def register(request):
     return render(request, "accounts/register.html", {"form": form})
 
 
+def verify_email(request, token):
+    """Активирует аккаунт по одноразовой подписанной ссылке из письма."""
+    signer = TimestampSigner(salt="accounts.verify_email")
+    try:
+        payload = signer.unsign(token, max_age=86400)
+        uid_str, email = payload.split(":", 1)
+        user = User.objects.get(pk=int(uid_str), email=email)
+    except (BadSignature, SignatureExpired, ValueError, User.DoesNotExist):
+        messages.error(request, "Ссылка подтверждения недействительна или устарела.")
+        return redirect("accounts:login")
+
+    if not user.is_active:
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+    login(request, user)
+    messages.success(request, "Email подтверждён, добро пожаловать!")
+    return redirect("accounts:profile", user_id=user.id)
+
+
 def profile_detail(request, user_id):
-    """Публичный профиль: данные, статистика, навыки, портфолио, проекты и стена."""
+    """Публичный профиль с учётом настроек приватности и статуса активности."""
     owner = get_object_or_404(User, id=user_id)
+    is_mod = request.user.is_authenticated and request.user.has_perm(MODERATE)
+    if not owner.is_active and not is_mod:
+        raise Http404
     profile, _ = Profile.objects.get_or_create(user=owner)
+    is_owner = request.user.is_authenticated and request.user == owner
+    can_view_school_city = is_owner or is_mod or (profile.show_school_city and request.user.is_authenticated)
+    can_view_bio = is_owner or is_mod or profile.show_bio
+    can_view_portfolio = is_owner or is_mod or profile.show_portfolio
+    can_view_wall = is_owner or is_mod or profile.show_wall
 
     projects = (
         Project.objects
@@ -111,9 +271,9 @@ def profile_detail(request, user_id):
         ('Поддержал проектов', stats['votes_given']),
         ('Навыков', stats['skills']),
     ]
-    wall_comments = mark_editable(
-        list(owner.wall_comments.select_related('author')[:30]), request.user
-    )
+    wall_paginator = Paginator(owner.wall_comments.select_related('author'), 20)
+    wall_page = wall_paginator.get_page(request.GET.get('wpage'))
+    wall_comments = mark_editable(list(wall_page.object_list), request.user)
     owner_is_mentor = is_mentor(owner)
     mentored_projects = (
         owner.mentored_projects.filter(status=Project.Status.APPROVED)
@@ -139,8 +299,8 @@ def profile_detail(request, user_id):
         "initial": owner.username[:1].upper(),
         "avatar_url": profile.avatar.url if profile.avatar else "",
         "role": "Наставник" if owner_is_mentor else "Участник",
-        "city": profile.city or "Брянск",
-        "school": profile.school or "IT-Брянск",
+        "city": profile.city if (can_view_school_city and profile.city) else ("Скрыто" if not can_view_school_city else "Брянск"),
+        "school": profile.school if (can_view_school_city and profile.school) else ("Скрыто" if not can_view_school_city else "IT-Брянск"),
         "joined": owner.date_joined.strftime("%m.%Y"),
         "profile_url": request.build_absolute_uri(
             reverse("accounts:profile", args=[owner.pk])
@@ -157,6 +317,10 @@ def profile_detail(request, user_id):
     return render(request, 'accounts/profile.html', {
         'owner': owner,
         'profile': profile,
+        'can_view_school_city': can_view_school_city,
+        'can_view_bio': can_view_bio,
+        'can_view_portfolio': can_view_portfolio,
+        'can_view_wall': can_view_wall,
         'projects': projects,
         'mentored_projects': mentored_projects,
         'owner_is_mentor': owner_is_mentor,
@@ -166,6 +330,7 @@ def profile_detail(request, user_id):
         'skills': user_skills,
         'portfolio_items': owner.portfolio_items.all(),
         'wall_comments': wall_comments,
+        'wall_page': wall_page,
         'wall_form': WallCommentForm(),
         'radar_payload': radar_payload,
         'passport_data': passport_data,
@@ -268,9 +433,11 @@ def password_reset_do(request, user_id):
         )
 
     token = secrets.token_urlsafe(24)
-    reveals = request.session.get("_password_reset_reveals", {})
-    reveals[token] = {"username": target.username, "password": password}
-    request.session["_password_reset_reveals"] = dict(list(reveals.items())[-10:])
+    cache.set(
+        f"pw_reveal:{token}",
+        {"actor_id": request.user.pk, "username": target.username, "password": password},
+        timeout=120,
+    )
     return redirect(
         "accounts:password_reset_done",
         token=token,
@@ -280,12 +447,12 @@ def password_reset_do(request, user_id):
 @perm_required(RESET_PASSWORDS)
 @never_cache
 def password_reset_done(request, token):
-    """Показывает временный пароль один раз в сессии администратора."""
-    reveals = request.session.get("_password_reset_reveals", {})
-    reveal = reveals.pop(token, None)
-    if reveal is None:
+    """Показывает временный пароль один раз из короткоживущего кэша (не хранится в сессии/БД)."""
+    cache_key = f"pw_reveal:{token}"
+    reveal = cache.get(cache_key)
+    if reveal is None or reveal.get("actor_id") != request.user.pk:
         raise Http404
-    request.session["_password_reset_reveals"] = reveals
+    cache.delete(cache_key)
     return render(
         request,
         "accounts/password_reset_done.html",
@@ -399,11 +566,11 @@ def portfolio_delete(request, pk):
 @require_POST
 def wall_comment_create(request, user_id):
     """Комментарий на стене профиля."""
-    owner = get_object_or_404(User, pk=user_id)
+    owner = get_object_or_404(User, pk=user_id, is_active=True)
     profile, _ = Profile.objects.get_or_create(user=owner)
     url = reverse('accounts:profile', args=[owner.id]) + '#wall'
 
-    if not profile.allow_comments:
+    if not profile.allow_comments or not profile.show_wall:
         messages.error(request, 'Владелец профиля отключил комментарии.')
     elif too_many(ProfileComment.objects.filter(author=request.user), limit=5, minutes=1):
         messages.error(request, 'Вы пишете слишком часто. Подождите минуту.')
@@ -417,7 +584,8 @@ def wall_comment_create(request, user_id):
             notify(owner, f'{request.user.username} оставил(а) комментарий в вашем профиле',
                    url, actor=request.user)
         else:
-            messages.error(request, 'Комментарий пустой или длиннее 500 символов.')
+            first_err = next(iter(form.errors.get('text', [])), 'Комментарий пустой или длиннее 500 символов.')
+            messages.error(request, first_err)
     return redirect(url)
 
 
@@ -462,3 +630,107 @@ def wall_comment_edit(request, pk):
         'form': form,
         'cancel_url': url,
     })
+
+
+@login_required
+def data_export(request):
+    """Выгрузка персональных данных и материалов текущего пользователя в JSON."""
+    user = request.user
+    profile, _ = Profile.objects.get_or_create(user=user)
+    payload = {
+        "username": user.username,
+        "email": user.email,
+        "date_joined": user.date_joined.isoformat(),
+        "profile": {
+            "school": profile.school,
+            "city": profile.city,
+            "interests": profile.interests,
+            "about": profile.about,
+            "birth_year": profile.birth_year,
+            "guardian_consent": profile.guardian_consent,
+            "allow_comments": profile.allow_comments,
+            "show_school_city": profile.show_school_city,
+            "show_bio": profile.show_bio,
+            "show_portfolio": profile.show_portfolio,
+            "show_wall": profile.show_wall,
+        },
+        "skills": [
+            {"skill": us.skill.name, "level": us.get_level_display()}
+            for us in user.skills.select_related("skill")
+        ],
+        "portfolio_items": [
+            {
+                "kind": item.get_kind_display(),
+                "title": item.title,
+                "year": item.year,
+                "description": item.description,
+                "url": item.url,
+            }
+            for item in user.portfolio_items.all()
+        ],
+        "projects": [
+            {
+                "id": p.pk,
+                "title": p.title,
+                "description": p.description,
+                "stage": p.stage,
+                "status": p.status,
+                "created_at": p.created_at.isoformat(),
+            }
+            for p in user.projects.all()
+        ],
+        "team_posts": [
+            {
+                "id": tp.pk,
+                "title": tp.title,
+                "looking_for": tp.looking_for,
+                "description": tp.description,
+                "status": tp.status,
+                "created_at": tp.created_at.isoformat(),
+            }
+            for tp in user.team_posts.all()
+        ],
+        "comments": [
+            {"project_id": c.project_id, "text": c.text, "created_at": c.created_at.isoformat()}
+            for c in user.comments.all()
+        ],
+        "wall_comments": [
+            {"owner_id": wc.owner_id, "text": wc.text, "created_at": wc.created_at.isoformat()}
+            for wc in user.written_wall_comments.all()
+        ],
+        "event_attendances": [
+            {"event_id": ea.event_id, "event": ea.event.title}
+            for ea in user.event_attendances.select_related("event")
+        ],
+    }
+    resp = HttpResponse(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        content_type="application/json; charset=utf-8",
+    )
+    resp["Content-Disposition"] = f'attachment; filename="it-bryansk-data-{user.username}.json"'
+    return resp
+
+
+@login_required
+def delete_account(request):
+    """Самостоятельное удаление аккаунта и связанных данных пользователем."""
+    form = DeleteAccountForm(request.POST or None, user=request.user)
+    if request.method == "POST" and form.is_valid():
+        user = request.user
+        profile = Profile.objects.filter(user=user).first()
+        if profile and profile.avatar:
+            delete_stored_file(profile.avatar.storage, profile.avatar.name)
+        for proj in user.projects.all():
+            if proj.image:
+                delete_stored_file(proj.image.storage, proj.image.name)
+            for upd in proj.updates.all():
+                if upd.image:
+                    delete_stored_file(upd.image.storage, upd.image.name)
+        for upd in user.project_updates.all():
+            if upd.image:
+                delete_stored_file(upd.image.storage, upd.image.name)
+        logout(request)
+        user.delete()
+        messages.info(request, "Ваш аккаунт и все личные данные удалены.")
+        return redirect("home")
+    return render(request, "accounts/delete_account.html", {"form": form})

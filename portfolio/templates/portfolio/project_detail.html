@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load markdown_extras %}
+{% load markdown_extras orbital_sigil %}
 
 {% block title %}{{ project.title }} · IT-Брянск{% endblock %}
 {% block meta %}
@@ -14,125 +14,58 @@
 {% endblock %}
 
 {% block content %}
-  <section class="page-header">
-    <h1>{{ project.title }}</h1>
-    <p><span class="badge stage-{{ project.stage }}">{{ project.get_stage_display }}</span></p>
-    {% if user == project.author %}
-      <form method="post" action="{% url 'portfolio:change_stage' project.pk %}" class="btn-group" style="margin-top:10px;">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.path }}">
-        <span class="meta" style="align-self:center;">Этап:</span>
-        {% for value, label in stage_choices %}
-          <button type="submit" name="stage" value="{{ value }}"
-                  class="{% if project.stage == value %}btn btn-sm{% else %}btn-outline btn-sm{% endif %}"
-                  {% if project.stage == value %}disabled{% endif %}>
-            {{ label }}
-          </button>
-        {% endfor %}
-      </form>
-    {% endif %}
-  </section>
-
-  {% if project.status != 'approved' %}
-    <div class="status-chip status-chip-{{ project.status }}">
-      <b>Статус:</b> {{ project.get_status_display }}
-      {% if project.moderator_comment %}
-        <br><small>Комментарий модератора: {{ project.moderator_comment }}</small>
-      {% endif %}
-    </div>
-  {% endif %}
-
-  {% if project.status == 'approved' %}
-    {% if user == project.author or user == project.mentor or is_member %}
-      <p class="btn-group" style="margin-bottom:16px;">
-        <a class="btn btn-sm" href="{% url 'portfolio:chat' project.pk %}">💬 Чат команды</a>
-        <a class="btn-outline btn-sm" href="{% url 'portfolio:board' project.pk %}">📋 Канбан задач</a>
+  <div class="detail-split">
+    <div class="detail-main">
+      <section class="page-header">
+        <div class="project-hero-title-row">
+          {% project_sigil project variant="badge" %}
+          <div>
+            <h1 style="view-transition-name: proj-title-{{ project.pk }};">{{ project.title }}</h1>
+            <p><span class="badge stage-{{ project.stage }}">{{ project.get_stage_display }}</span></p>
+          </div>
+        </div>
         {% if user == project.author %}
-          <a class="btn-outline btn-sm" href="{% url 'portfolio:team' project.pk %}">Управление командой{% if pending_count %} ({{ pending_count }}){% endif %}</a>
-        {% endif %}
-      </p>
-    {% endif %}
-  {% endif %}
-
-  <p class="meta">
-    Автор:
-    <a href="{% url 'accounts:profile' project.author.id %}">{{ project.author.username }}</a>
-    | {{ project.created_at|date:"d.m.Y" }}
-  </p>
-
-  {% if project.image %}
-    <img src="{{ project.image.url }}" alt="{{ project.title }}" decoding="async" style="max-width:480px; margin:12px 0;">
-  {% endif %}
-
-  <div class="card" style="margin:16px 0;">
-    {{ project.description|markdown_safe }}
-  </div>
-
-  {% if project.github_url %}
-    <p><a href="{{ project.github_url }}" target="_blank" rel="noopener">GitHub</a></p>
-  {% endif %}
-  {% if project.demo_url %}
-    <p><a href="{{ project.demo_url }}" target="_blank" rel="noopener">Демо</a></p>
-  {% endif %}
-
-  <div class="votes card">
-    <p><b>Голосов: {{ votes_count }}</b></p>
-
-    {% if project.status == 'approved' %}
-      {% if user.is_authenticated %}
-        {% if user == project.author or user == project.mentor or is_member %}
-          <p class="meta">За проект своей команды голосовать нельзя.</p>
-        {% else %}
-          <form method="post" action="{% url 'portfolio:vote' project.pk %}" style="display:inline;">
+          <form method="post" action="{% url 'portfolio:change_stage' project.pk %}" class="btn-group" style="margin-top:10px;">
             {% csrf_token %}
-            {% if user_voted %}
-              <button type="submit" class="btn btn-outline btn-sm">Убрать голос</button>
-            {% else %}
-              <button type="submit" class="btn btn-sm">Проголосовать</button>
-            {% endif %}
+            <input type="hidden" name="next" value="{{ request.path }}">
+            <span class="meta" style="align-self:center;">Этап:</span>
+            {% for value, label in stage_choices %}
+              <button type="submit" name="stage" value="{{ value }}"
+                      class="{% if project.stage == value %}btn btn-sm{% else %}btn-outline btn-sm{% endif %}"
+                      {% if project.stage == value %}disabled{% endif %}>
+                {{ label }}
+              </button>
+            {% endfor %}
           </form>
         {% endif %}
-      {% else %}
-        <p class="meta"><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы проголосовать.</p>
+      </section>
+
+      {% if project.status != 'approved' %}
+        <div class="status-chip status-chip-{{ project.status }}">
+          <b>Статус:</b> {{ project.get_status_display }}
+          {% if project.moderator_comment %}
+            <br><small>Комментарий модератора: {{ project.moderator_comment }}</small>
+          {% endif %}
+        </div>
       {% endif %}
-    {% endif %}
-  </div>
 
-  {% if user.is_authenticated and project.status == 'approved' %}
-    <form method="post" action="{% url 'portfolio:favorite' project.pk %}">
-      {% csrf_token %}
-      <button type="submit" class="btn-outline btn-sm">
-        {% if is_favorite %}Убрать из избранного{% else %}В избранное{% endif %}
-      </button>
-    </form>
-  {% endif %}
+      <div class="project-cover-frame" style="view-transition-name: proj-cover-{{ project.pk }};">
+        {% if project.image %}
+          <img src="{{ project.image.url }}" alt="{{ project.title }}" decoding="async">
+        {% else %}
+          {% project_sigil project %}
+        {% endif %}
+      </div>
 
-  {% if user.is_authenticated and user != project.author and project.status == 'approved' %}
-    <p><a href="{% url 'core:report' 'project' project.pk %}" class="btn-ghost btn-sm">Пожаловаться на проект</a></p>
-  {% endif %}
-
-  <p class="meta">
-    {% for tag in project.tags.all %}
-      <a class="tag" href="{% url 'portfolio:list' %}?tag={{ tag.id }}">#{{ tag.name }}</a>
-    {% endfor %}
-  </p>
-
-  {% if user == project.author %}
-    <p>
-      <a href="{% url 'portfolio:edit' project.pk %}" class="btn-outline btn-sm">Редактировать</a>
-      <a href="{% url 'portfolio:delete' project.pk %}" class="btn-ghost btn-sm">Удалить</a>
-    </p>
-  {% endif %}
-
-  {% if perms.core.moderate_content %}
-    <p><a href="{% url 'portfolio:moderate' project.pk %}" class="btn-ghost btn-sm">Модерация</a></p>
-  {% endif %}
+      <div class="card" style="margin:16px 0;">
+        {{ project.description|markdown_safe }}
+      </div>
 
   <section id="devlog" class="landing-section">
     <div class="section-head">
       <div>
         <span class="section-head-kicker">ПРОГРЕСС // ЧЕКПОИНТЫ</span>
-        <h2>Дневник разработки ({{ updates|length }})</h2>
+        <h2>Дневник разработки ({{ updates_page.paginator.count }})</h2>
       </div>
     </div>
 
@@ -204,6 +137,7 @@
         <p class="meta">Записей в дневнике пока нет.</p>
       {% endfor %}
     </div>
+    {% include "includes/pagination.html" with page_obj=updates_page param_name="dpage" filter_query="" anchor="#devlog" %}
   </section>
 
 <section id="mentor-reviews" class="landing-section">
@@ -340,8 +274,10 @@
     <p><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы подать заявку в команду.</p>
   {% endif %}
 
-  {% if user == project.author or user == project.mentor or is_member %}
-    <p><a class="btn" href="{% url 'portfolio:chat' project.pk %}">Чат команды</a></p>
+  {% if project.status == 'approved' and chat_enabled %}
+    {% if user == project.author or user == project.mentor or is_member %}
+      <p><a class="btn" href="{% url 'portfolio:chat' project.pk %}">Чат команды</a></p>
+    {% endif %}
   {% endif %}
   {% if open_posts %}
     <h3>Ищем в команду</h3>
@@ -358,7 +294,7 @@
 
   {% if project.status == 'approved' %}
     <section id="comments">
-      <h2>Комментарии ({{ comments|length }})</h2>
+      <h2>Комментарии ({{ comments_page.paginator.count }})</h2>
 
       {% for comment in comments %}
         <div class="comment card">
@@ -391,6 +327,8 @@
         <p>Комментариев пока нет. Напишите первым!</p>
       {% endfor %}
 
+      {% include "includes/pagination.html" with page_obj=comments_page param_name="cpage" filter_query="" anchor="#comments" %}
+
       {% if user.is_authenticated %}
         <form method="post" action="{% url 'portfolio:comment_create' project.pk %}" style="margin-top:12px;">
           {% csrf_token %}
@@ -404,4 +342,102 @@
   {% endif %}
 
   <p><a href="{% url 'portfolio:list' %}" class="btn-ghost btn-sm">← Ко всем проектам</a></p>
+    </div>
+
+    <aside class="detail-aside" aria-label="Карточка проекта">
+      <div class="detail-aside-card">
+        <span class="detail-aside-title">TELEMETRY // ПРОЕКТ</span>
+        <p class="meta">
+          Автор:
+          <a href="{% url 'accounts:profile' project.author.id %}">{{ project.author.username }}</a>
+          <br>Создан: {{ project.created_at|date:"d.m.Y" }}
+        </p>
+
+        {% if project.status == 'approved' %}
+          {% if user == project.author or user == project.mentor or is_member %}
+            <div class="btn-group" style="margin:10px 0;">
+              {% if chat_enabled %}
+                <a class="btn btn-sm" href="{% url 'portfolio:chat' project.pk %}">💬 Чат команды</a>
+              {% endif %}
+              <a class="btn-outline btn-sm" href="{% url 'portfolio:board' project.pk %}">📋 Канбан задач</a>
+              {% if user == project.author %}
+                <a class="btn-outline btn-sm" href="{% url 'portfolio:team' project.pk %}">Управление командой{% if pending_count %} ({{ pending_count }}){% endif %}</a>
+              {% endif %}
+            </div>
+          {% endif %}
+        {% endif %}
+
+        {% if project.github_url or project.demo_url %}
+          <div class="btn-group" style="margin:10px 0;">
+            {% if project.github_url %}
+              <a href="{{ project.github_url }}" target="_blank" rel="noopener" class="btn-outline btn-sm">GitHub ↗</a>
+            {% endif %}
+            {% if project.demo_url %}
+              <a href="{{ project.demo_url }}" target="_blank" rel="noopener" class="btn-outline btn-sm">Демо ↗</a>
+            {% endif %}
+          </div>
+        {% endif %}
+
+        {% if project.tags.exists %}
+          <p class="meta" style="margin-top:10px;">
+            {% for tag in project.tags.all %}
+              <a class="tag" href="{% url 'portfolio:list' %}?tag={{ tag.id }}">#{{ tag.name }}</a>
+            {% endfor %}
+          </p>
+        {% endif %}
+      </div>
+
+      <div class="detail-aside-card votes">
+        <span class="detail-aside-title">ПОДДЕРЖКА // ГОЛОСА</span>
+        <p><b>Голосов: {{ votes_count }}</b></p>
+
+        {% if project.status == 'approved' %}
+          {% if user.is_authenticated %}
+            {% if user == project.author or user == project.mentor or is_member %}
+              <p class="meta">За проект своей команды голосовать нельзя.</p>
+            {% else %}
+              <form method="post" action="{% url 'portfolio:vote' project.pk %}" style="margin-bottom:10px;">
+                {% csrf_token %}
+                {% if user_voted %}
+                  <button type="submit" class="btn btn-outline btn-sm">Убрать голос</button>
+                {% else %}
+                  <button type="submit" class="btn btn-sm">Проголосовать</button>
+                {% endif %}
+              </form>
+            {% endif %}
+          {% else %}
+            <p class="meta"><a href="{% url 'accounts:login' %}">Войдите</a>, чтобы проголосовать.</p>
+          {% endif %}
+        {% endif %}
+
+        {% if user.is_authenticated and project.status == 'approved' %}
+          <form method="post" action="{% url 'portfolio:favorite' project.pk %}" style="margin-bottom:10px;">
+            {% csrf_token %}
+            <button type="submit" class="btn-outline btn-sm">
+              {% if is_favorite %}Убрать из избранного{% else %}В избранное{% endif %}
+            </button>
+          </form>
+        {% endif %}
+
+        {% if user.is_authenticated and user != project.author and project.status == 'approved' %}
+          <p><a href="{% url 'core:report' 'project' project.pk %}" class="btn-ghost btn-sm">Пожаловаться на проект</a></p>
+        {% endif %}
+      </div>
+
+      {% if user == project.author or perms.core.moderate_content %}
+        <div class="detail-aside-card">
+          <span class="detail-aside-title">УПРАВЛЕНИЕ</span>
+          <div class="btn-group" style="margin-top:0;">
+            {% if user == project.author %}
+              <a href="{% url 'portfolio:edit' project.pk %}" class="btn-outline btn-sm">Редактировать</a>
+              <a href="{% url 'portfolio:delete' project.pk %}" class="btn-ghost btn-sm">Удалить</a>
+            {% endif %}
+            {% if perms.core.moderate_content %}
+              <a href="{% url 'portfolio:moderate' project.pk %}" class="btn-ghost btn-sm">Модерация</a>
+            {% endif %}
+          </div>
+        </div>
+      {% endif %}
+    </aside>
+  </div>
 {% endblock %}

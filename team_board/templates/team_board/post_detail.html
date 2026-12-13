@@ -11,111 +11,140 @@
 {% endblock %}
 
 {% block content %}
-  <h1>{{ post.title }}</h1>
+  <div class="detail-split">
+    <div class="detail-main">
+      <h1>{{ post.title }}</h1>
 
-  {% if post.status != "approved" %}
-    <div class="status-chip status-chip-{{ post.status }}">
-      <b>Статус:</b> {{ post.get_status_display }}
-      {% if post.moderator_comment %}
-        <br><small>Комментарий модератора: {{ post.moderator_comment }}</small>
+      {% if post.status != "approved" %}
+        <div class="status-chip status-chip-{{ post.status }}">
+          <b>Статус:</b> {{ post.get_status_display }}
+          {% if post.moderator_comment %}
+            <br><small>Комментарий модератора: {{ post.moderator_comment }}</small>
+          {% endif %}
+        </div>
       {% endif %}
+      {% if project_blocked %}
+        <div class="status-chip status-chip-{{ post.project.status }}">
+          <b>Связанный проект «{{ post.project.title }}» сейчас: {{ post.project.get_status_display }}.</b>
+          <br><small>Объявление временно скрыто из поиска команды, а приём откликов приостановлен до повторного одобрения проекта.</small>
+        </div>
+      {% endif %}
+
+      <p><b>Ищем:</b> {{ post.looking_for }}</p>
+      <div class="card" style="margin:14px 0;">{{ post.description|markdown_safe }}</div>
+
+      {% if post.status == "approved" %}
+        <section id="responses" style="margin-top:24px;">
+          {% if can_see_responses %}
+            <h2>Отклики ({{ responses|length }})</h2>
+            {% for response in responses %}
+              <div class="comment card" style="padding:12px 16px;">
+                <p class="meta">
+                  <a href="{% url "accounts:profile" response.author.id %}">{{ response.author.username }}</a>
+                  | {{ response.created_at|date:"d.m.Y H:i" }}
+                </p>
+                <p>{{ response.message|linebreaksbr }}</p>
+              {% if is_owner and post.project and post.project.status == 'approved' %}
+                <form method="post" action="{% url 'portfolio:team_invite' post.project.pk %}" style="display:inline">
+                  {% csrf_token %}
+                  <input type="hidden" name="username" value="{{ response.author.username }}">
+                  <button type="submit" class="btn-outline btn-small">Пригласить в проект</button>
+                </form>
+              {% endif %}
+                {% if is_owner %}
+                  <a href="{% url "core:report" "response" response.pk %}" class="btn-ghost btn-sm">Пожаловаться</a>
+                {% endif %}
+              </div>
+            {% empty %}
+              <p>Откликов пока нет.</p>
+            {% endfor %}
+          {% endif %}
+
+          {% if not is_owner %}
+            {% if not user.is_authenticated %}
+              <p><a href="{% url "accounts:login" %}">Войдите</a>, чтобы откликнуться.</p>
+            {% elif project_blocked %}
+              <p>Связанный проект сейчас на модерации — приём откликов временно приостановлен.</p>
+            {% elif not post.is_open %}
+              <p>Набор в команду закрыт.</p>
+            {% elif already_responded %}
+              <p>Вы уже откликнулись на это объявление.</p>
+            {% else %}
+              <h2>Откликнуться</h2>
+              <p class="form-help">
+                Напишите, чем можете помочь. Не указывайте телефон и домашний адрес:
+                сообщение увидят только автор объявления и модераторы.
+              </p>
+              <form method="post" action="{% url "team_board:respond" post.pk %}" style="margin-top:8px;">
+                {% csrf_token %}
+                <div class="form-group">
+                    {{ response_form.message.label_tag }}
+                    {{ response_form.message }}
+                    {{ response_form.message.errors }}
+                </div>
+                <button type="submit" class="btn btn-sm">Отправить отклик</button>
+              </form>
+            {% endif %}
+          {% endif %}
+        </section>
+      {% endif %}
+
+      <p><a href="{% url "team_board:list" %}" class="btn-ghost btn-sm">← Ко всем объявлениям</a></p>
     </div>
-  {% endif %}
 
-  <p class="meta">
-    Автор:
-    <a href="{% url "accounts:profile" post.author.id %}">{{ post.author.username }}</a>
-    | {{ post.created_at|date:"d.m.Y" }}
-    | {% if post.is_open %}<b>Набор открыт</b>{% else %}<b>Набор закрыт</b>{% endif %}
-  </p>
-  <p><b>Ищем:</b> {{ post.looking_for }}</p>
-  {% if post.skills.exists %}
-    <p>
-      {% for s in post.skills.all %}
-        <a class="tag" href="{% url 'team_board:list' %}?skill={{ s.id }}">{{ s.name }}</a>
-      {% endfor %}
-    </p>
-  {% endif %}
-  <div class="card" style="margin:14px 0;">{{ post.description|markdown_safe }}</div>
-  {% if post.project and post.project.status == 'approved' %}
-    <p><b>Проект:</b> <a href="{{ post.project.get_absolute_url }}">{{ post.project.title }}</a></p>
-  {% endif %}
-  {% if post.event and post.event.is_published %}
-    <p><b>Мероприятие:</b> <a href="{{ post.event.get_absolute_url }}">{{ post.event.title }}</a></p>
-  {% endif %}
-  {% if user.is_authenticated and not is_owner and post.status == 'approved' %}
-    <p><a href="{% url 'core:report' 'team_post' post.pk %}" class="btn-ghost btn-sm">Пожаловаться на объявление</a></p>
-  {% endif %}
+    <aside class="detail-aside" aria-label="Карточка объявления">
+      <div class="detail-aside-card">
+        <span class="detail-aside-title">CREW // ОБЪЯВЛЕНИЕ</span>
+        <p class="meta">
+          Автор:
+          <a href="{% url "accounts:profile" post.author.id %}">{{ post.author.username }}</a>
+          <br>{{ post.created_at|date:"d.m.Y" }}
+        </p>
+        <p>
+          {% if post.is_open %}
+            <span class="badge badge-approved">Набор открыт</span>
+          {% else %}
+            <span class="badge">Набор закрыт</span>
+          {% endif %}
+        </p>
+        {% if post.project and post.project.status == 'approved' %}
+          <p><b>Проект:</b> <a href="{{ post.project.get_absolute_url }}">{{ post.project.title }}</a></p>
+        {% endif %}
+        {% if post.event and post.event.is_published %}
+          <p><b>Мероприятие:</b> <a href="{{ post.event.get_absolute_url }}">{{ post.event.title }}</a></p>
+        {% endif %}
+        {% if post.skills.exists %}
+          <p>
+            {% for s in post.skills.all %}
+              <a class="tag" href="{% url 'team_board:list' %}?skill={{ s.id }}">{{ s.name }}</a>
+            {% endfor %}
+          </p>
+        {% endif %}
+        {% if user.is_authenticated and not is_owner and post.status == 'approved' and not project_blocked %}
+          <p><a href="{% url 'core:report' 'team_post' post.pk %}" class="btn-ghost btn-sm">Пожаловаться на объявление</a></p>
+        {% endif %}
+      </div>
 
-  {% if is_owner %}
-    <p>
-      <a href="{% url "team_board:edit" post.pk %}" class="btn-outline btn-sm">Редактировать</a>
-      <a href="{% url "team_board:delete" post.pk %}" class="btn-ghost btn-sm">Удалить</a>
-    </p>
-    <form method="post" action="{% url "team_board:toggle" post.pk %}" style="display:inline;">
-      {% csrf_token %}
-      <button type="submit" class="btn btn-outline btn-sm">
-        {% if post.is_open %}Закрыть набор{% else %}Открыть набор снова{% endif %}
-      </button>
-    </form>
-  {% endif %}
-  {% if perms.core.moderate_content %}
-    <p><a href="{% url 'team_board:moderate' post.pk %}" class="btn-ghost btn-sm">Модерация</a></p>
-  {% endif %}
-
-  {% if post.status == "approved" %}
-    <section id="responses" style="margin-top:24px;">
-      {% if can_see_responses %}
-        <h2>Отклики ({{ responses|length }})</h2>
-        {% for response in responses %}
-          <div class="comment card" style="padding:12px 16px;">
-            <p class="meta">
-              <a href="{% url "accounts:profile" response.author.id %}">{{ response.author.username }}</a>
-              | {{ response.created_at|date:"d.m.Y H:i" }}
+      {% if is_owner or perms.core.moderate_content %}
+        <div class="detail-aside-card">
+          <span class="detail-aside-title">УПРАВЛЕНИЕ</span>
+          {% if is_owner %}
+            <p class="btn-group" style="margin-top:0;">
+              <a href="{% url "team_board:edit" post.pk %}" class="btn-outline btn-sm">Редактировать</a>
+              <a href="{% url "team_board:delete" post.pk %}" class="btn-ghost btn-sm">Удалить</a>
             </p>
-            <p>{{ response.message|linebreaksbr }}</p>
-          {% if is_owner and post.project and post.project.status == 'approved' %}
-            <form method="post" action="{% url 'portfolio:team_invite' post.project.pk %}" style="display:inline">
+            <form method="post" action="{% url "team_board:toggle" post.pk %}" style="margin-top:8px;">
               {% csrf_token %}
-              <input type="hidden" name="username" value="{{ response.author.username }}">
-              <button type="submit" class="btn-outline btn-small">Пригласить в проект</button>
+              <button type="submit" class="btn btn-outline btn-sm">
+                {% if post.is_open %}Закрыть набор{% else %}Открыть набор снова{% endif %}
+              </button>
             </form>
           {% endif %}
-            {% if is_owner %}
-              <a href="{% url "core:report" "response" response.pk %}" class="btn-ghost btn-sm">Пожаловаться</a>
-            {% endif %}
-          </div>
-        {% empty %}
-          <p>Откликов пока нет.</p>
-        {% endfor %}
+          {% if perms.core.moderate_content %}
+            <p style="margin-top:8px;"><a href="{% url 'team_board:moderate' post.pk %}" class="btn-ghost btn-sm">Модерация</a></p>
+          {% endif %}
+        </div>
       {% endif %}
-
-      {% if not is_owner %}
-        {% if not user.is_authenticated %}
-          <p><a href="{% url "accounts:login" %}">Войдите</a>, чтобы откликнуться.</p>
-        {% elif not post.is_open %}
-          <p>Набор в команду закрыт.</p>
-        {% elif already_responded %}
-          <p>Вы уже откликнулись на это объявление.</p>
-        {% else %}
-          <h2>Откликнуться</h2>
-          <p class="form-help">
-            Напишите, чем можете помочь. Не указывайте телефон и домашний адрес:
-            сообщение увидят только автор объявления и модераторы.
-          </p>
-          <form method="post" action="{% url "team_board:respond" post.pk %}" style="margin-top:8px;">
-            {% csrf_token %}
-            <div class="form-group">
-                {{ response_form.message.label_tag }}
-                {{ response_form.message }}
-                {{ response_form.message.errors }}
-            </div>
-            <button type="submit" class="btn btn-sm">Отправить отклик</button>
-          </form>
-        {% endif %}
-      {% endif %}
-    </section>
-  {% endif %}
-
-  <p><a href="{% url "team_board:list" %}" class="btn-ghost btn-sm">← Ко всем объявлениям</a></p>
+    </aside>
+  </div>
 {% endblock %}

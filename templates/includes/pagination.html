@@ -1,11 +1,13 @@
 {% if page_obj and page_obj.paginator.num_pages > 1 %}
+{% with p_name=param_name|default:'page' %}
 <nav class="pagination">
     {% if page_obj.has_previous %}
-        <a href="?{{ filter_query }}{% if filter_query %}&amp;{% endif %}page={{ page_obj.previous_page_number }}">← Назад</a>
+        <a href="?{{ filter_query }}{% if filter_query %}&amp;{% endif %}{{ p_name }}={{ page_obj.previous_page_number }}{% if anchor %}{{ anchor }}{% endif %}">← Назад</a>
     {% endif %}
     <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
     {% if page_obj.has_next %}
-        <a href="?{{ filter_query }}{% if filter_query %}&amp;{% endif %}page={{ page_obj.next_page_number }}">Вперёд →</a>
+        <a href="?{{ filter_query }}{% if filter_query %}&amp;{% endif %}{{ p_name }}={{ page_obj.next_page_number }}{% if anchor %}{{ anchor }}{% endif %}">Вперёд →</a>
     {% endif %}
 </nav>
+{% endwith %}
 {% endif %}

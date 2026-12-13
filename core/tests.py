@@ -21,7 +21,7 @@ from team_board.models import Response, TeamPost
 
 from .factories import make_event, make_post, make_project, make_user
 from .management.commands.backup import make_backup, prune_old_backups
-from .models import Notification, Report
+from .models import AuditLog, Notification, Report
 from .validators import MAX_IMAGE_SIZE, validate_image_size
 
 
@@ -1162,7 +1162,12 @@ class SchoolsAtlasTests(TestCase):
         mentor_user.groups.add(Group.objects.get(name="Наставники"))
         Profile.objects.update_or_create(
             user=mentor_user,
-            defaults={"school": "  IT-Куб  Брянск ", "city": "Брянск"},
+            defaults={"school": "  IT-Куб  Брянск ", "city": "Брянск", "show_school_city": True},
+        )
+        itcube_peer = make_user("atlas_itcube_peer")
+        Profile.objects.update_or_create(
+            user=itcube_peer,
+            defaults={"school": "IT-Куб Брянск", "city": "Брянск", "show_school_city": True},
         )
         py, _ = Skill.objects.get_or_create(name="Python", defaults={"category": Skill.Category.LANGUAGE})
         UserSkill.objects.create(user=mentor_user, skill=py, level=UserSkill.Level.ADVANCED)
@@ -1174,20 +1179,37 @@ class SchoolsAtlasTests(TestCase):
         student_user = make_user("atlas_student")
         Profile.objects.update_or_create(
             user=student_user,
-            defaults={"school": "Кванториум", "city": "Клинцы"},
+            defaults={"school": "Кванториум", "city": "Клинцы", "show_school_city": True},
+        )
+        kv_peer = make_user("atlas_kv_peer")
+        Profile.objects.update_or_create(
+            user=kv_peer,
+            defaults={"school": "Кванториум", "city": "Клинцы", "show_school_city": True},
         )
         make_project(student_user, title="Робот-разведчик")
 
+        # Одиночная школа (k < 2) и школа со скрытым профилем не должны попадать в атлас
+        single_user = make_user("atlas_single")
         Profile.objects.update_or_create(
-            user=make_user("atlas_empty"),
-            defaults={"school": "", "city": "Брянск"},
+            user=single_user,
+            defaults={"school": "Одиночная школа", "city": "Унеча", "show_school_city": True},
+        )
+        hidden_u1 = make_user("atlas_hidden1")
+        hidden_u2 = make_user("atlas_hidden2")
+        Profile.objects.update_or_create(
+            user=hidden_u1,
+            defaults={"school": "Приватная школа", "city": "Дятьково", "show_school_city": False},
+        )
+        Profile.objects.update_or_create(
+            user=hidden_u2,
+            defaults={"school": "Приватная школа", "city": "Дятьково", "show_school_city": False},
         )
         inactive = make_user("atlas_inactive")
         inactive.is_active = False
         inactive.save(update_fields=["is_active"])
         Profile.objects.update_or_create(
             user=inactive,
-            defaults={"school": "Скрытая школа", "city": "Брянск"},
+            defaults={"school": "Кванториум", "city": "Клинцы", "show_school_city": True},
         )
 
         resp = self.client.get(reverse("schools"))
@@ -1195,10 +1217,11 @@ class SchoolsAtlasTests(TestCase):
         centers = resp.context["centers"]
         self.assertEqual([c["name"] for c in centers], ["IT-Куб Брянск", "Кванториум"])
         self.assertEqual(centers[0]["rank"], 1)
-        self.assertEqual(centers[0]["score"], 24)
+        self.assertEqual(centers[0]["score"], 28)
         self.assertEqual(centers[1]["rank"], 2)
-        self.assertEqual(centers[1]["score"], 14)
-        self.assertNotContains(resp, "Скрытая школа")
+        self.assertEqual(centers[1]["score"], 18)
+        self.assertNotContains(resp, "Одиночная школа")
+        self.assertNotContains(resp, "Приватная школа")
         self.assertEqual(len(resp.context["top_chart"]), 2)
 
         by_city = self.client.get(reverse("schools"), {"city": "Клинцы"})
@@ -1208,42 +1231,307 @@ class SchoolsAtlasTests(TestCase):
         self.assertEqual([c["name"] for c in by_skill.context["centers"]], ["IT-Куб Брянск"])
 
 
-class AmveraDeployTests(SimpleTestCase):
-    def test_amvera_env_creates_and_reuses_persistent_secret_key(self):
-        from deploy.amvera_start import ensure_amvera_env
+class SearchPrivacyAndProfileReportTests(TestCase):
+    def test_search_does_not_expose_users_to_guests_or_personal_school_city(self):
+        from accounts.models import Profile
 
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            env_patch = {
-                "DJANGO_DATA_DIR": tmp_dir,
-                "DJANGO_SECRET_KEY": "",
-                "DJANGO_AMVERA": "",
-                "DJANGO_SERVE_MEDIA": "",
-                "DJANGO_SETTINGS_MODULE": "",
-                "DJANGO_CHAT_ENABLED": "",
-            }
-            with mock.patch.dict(os.environ, env_patch, clear=False):
-                os.environ.pop("DJANGO_SECRET_KEY", None)
-                os.environ.pop("DJANGO_AMVERA", None)
-                os.environ.pop("DJANGO_SERVE_MEDIA", None)
-                os.environ.pop("DJANGO_SETTINGS_MODULE", None)
-                os.environ.pop("DJANGO_CHAT_ENABLED", None)
+        kid = make_user("ivan_br_kid")
+        Profile.objects.update_or_create(
+            user=kid,
+            defaults={
+                "school": "Гимназия №777",
+                "city": "Жуковка",
+                "interests": "Роботы",
+                "about": "Живу на улице Ленина",
+                "show_school_city": True,
+                "show_bio": False,
+            },
+        )
 
-                ensure_amvera_env()
-                first_secret = os.environ["DJANGO_SECRET_KEY"]
-                self.assertGreaterEqual(len(first_secret), 50)
-                self.assertEqual(os.environ["DJANGO_AMVERA"], "1")
-                self.assertEqual(os.environ["DJANGO_SERVE_MEDIA"], "1")
-                self.assertEqual(os.environ["DJANGO_SETTINGS_MODULE"], "config.settings_prod")
-                self.assertEqual(os.environ["DJANGO_CHAT_ENABLED"], "1")
-                self.assertTrue((Path(tmp_dir) / "media").is_dir())
-                self.assertTrue((Path(tmp_dir) / ".secret_key").is_file())
+        # Анонимный поиск по логину/школе/городу не находит ребёнка
+        anon_by_name = self.client.get(reverse("search"), {"q": "ivan_br_kid"})
+        self.assertEqual(anon_by_name.context["results"], [])
+        anon_by_school = self.client.get(reverse("search"), {"q": "Гимназия №777"})
+        self.assertEqual(anon_by_school.context["results"], [])
 
-                os.environ.pop("DJANGO_SECRET_KEY", None)
-                ensure_amvera_env()
-                self.assertEqual(os.environ["DJANGO_SECRET_KEY"], first_secret)
+        # Даже авторизованный поиск не ищет по школе, городу и «о себе»
+        viewer = make_user("search_auth_viewer")
+        self.client.force_login(viewer)
+        self.assertEqual(
+            self.client.get(reverse("search"), {"q": "Гимназия №777"}).context["results"],
+            [],
+        )
+        self.assertEqual(
+            self.client.get(reverse("search"), {"q": "Жуковка"}).context["results"],
+            [],
+        )
+        self.assertEqual(
+            self.client.get(reverse("search"), {"q": "Ленина"}).context["results"],
+            [],
+        )
+        auth_by_name = self.client.get(reverse("search"), {"q": "ivan_br_kid", "kind": "user"})
+        self.assertEqual(len(auth_by_name.context["results"]), 1)
+        self.assertEqual(auth_by_name.context["results"][0]["title"], "ivan_br_kid")
+        self.assertNotIn("Гимназия", auth_by_name.context["results"][0]["snippet"])
 
-    def test_amvera_yaml_points_to_persistence_and_entrypoint(self):
-        amvera_cfg = (Path(__file__).resolve().parent.parent / "amvera.yml").read_text(encoding="utf-8")
-        self.assertIn("persistenceMount: /data", amvera_cfg)
-        self.assertIn("containerPort: 8000", amvera_cfg)
-        self.assertIn("python deploy/amvera_start.py", amvera_cfg)
+    def test_profile_report_and_moderator_clear_action(self):
+        from accounts.models import Profile
+        from core.models import AuditLog
+
+        target = make_user("reported_kid")
+        prof, _ = Profile.objects.update_or_create(
+            user=target,
+            defaults={"school": "Школа", "city": "Брянск", "about": "Плохой текст", "show_bio": True},
+        )
+        reporter = make_user("profile_reporter")
+        mod = make_user("profile_moderator")
+        mod.groups.add(Group.objects.get(name="Модераторы"))
+
+        self.client.force_login(reporter)
+        rep_resp = self.client.post(
+            reverse("core:report", args=["profile", prof.pk]),
+            {"reason": Report.Reason.PERSONAL, "details": "Указаны лишние данные"},
+        )
+        self.assertEqual(rep_resp.status_code, 302)
+        report = Report.objects.get(kind=Report.Kind.PROFILE, object_id=prof.pk)
+
+        self.client.force_login(mod)
+        handle = self.client.post(
+            reverse("core:report_handle", args=[report.pk]),
+            {"action": "delete"},
+        )
+        self.assertEqual(handle.status_code, 302)
+        prof.refresh_from_db()
+        self.assertEqual(prof.school, "")
+        self.assertEqual(prof.city, "")
+        self.assertEqual(prof.about, "")
+        self.assertFalse(prof.show_bio)
+        report.refresh_from_db()
+        self.assertEqual(report.status, Report.Status.RESOLVED)
+        self.assertTrue(
+            AuditLog.objects.filter(action="profile_cleared", target=target.username).exists()
+        )
+
+    def test_privacy_page_has_no_placeholders_and_links_export_delete(self):
+        resp = self.client.get(reverse("privacy"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotContains(resp, "[Полное название")
+        self.assertNotContains(resp, "[Укажите")
+        self.assertNotContains(resp, "[Оператор должен")
+        self.assertContains(resp, reverse("accounts:data_export"))
+        self.assertContains(resp, reverse("accounts:delete_account"))
+
+
+class P2P3FixesTests(TestCase):
+    def test_re_reporting_allowed_after_previous_report_closed_and_self_handle_forbidden(self):
+        author = make_user("rerep_author")
+        reporter = make_user("rerep_reporter")
+        mod = make_user("rerep_mod")
+        mod.groups.add(Group.objects.get(name="Модераторы"))
+        proj = make_project(author, title="Проект с повторной жалобой")
+
+        self.client.force_login(reporter)
+        rep_url = reverse("core:report", args=["project", proj.pk])
+        self.assertEqual(
+            self.client.post(rep_url, {"reason": Report.Reason.SPAM, "details": "1"}).status_code,
+            302,
+        )
+        first = Report.objects.get(reporter=reporter, kind=Report.Kind.PROJECT, object_id=proj.pk)
+
+        self.client.force_login(mod)
+        self.assertEqual(
+            self.client.post(reverse("core:report_handle", args=[first.pk]), {"action": "dismiss"}).status_code,
+            302,
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(actor=mod, action="report_dismissed", target=f"project:{proj.pk}").exists()
+        )
+
+        # После закрытия первой жалобы можно отправить повторную жалобу на тот же материал
+        self.client.force_login(reporter)
+        self.assertEqual(
+            self.client.post(rep_url, {"reason": Report.Reason.ABUSE, "details": "2"}).status_code,
+            302,
+        )
+        self.assertEqual(
+            Report.objects.filter(reporter=reporter, kind=Report.Kind.PROJECT, object_id=proj.pk).count(),
+            2,
+        )
+
+        # Модератор не может рассматривать жалобу на собственный материал
+        mod_proj = make_project(mod, title="Проект самого модератора")
+        mod_rep = Report.objects.create(
+            reporter=reporter, kind=Report.Kind.PROJECT, object_id=mod_proj.pk, reason=Report.Reason.OTHER
+        )
+        self.client.force_login(mod)
+        self.assertEqual(
+            self.client.post(reverse("core:report_handle", args=[mod_rep.pk]), {"action": "dismiss"}).status_code,
+            403,
+        )
+
+    def test_search_ids_exceeds_200_and_report_queue_paginates(self):
+        from core.search import search_ids
+
+        author = make_user("bulk_author")
+        mod = make_user("bulk_mod")
+        mod.groups.add(Group.objects.get(name="Модераторы"))
+        for i in range(25):
+            rep_user = make_user(f"bulk_rep_{i}")
+            p = make_project(author, title=f"Массовый поиск #{i}")
+            Report.objects.create(
+                reporter=rep_user, kind=Report.Kind.PROJECT, object_id=p.pk, reason=Report.Reason.OTHER
+            )
+
+        self.client.force_login(mod)
+        q_p2 = self.client.get(reverse("core:reports"), {"page": 2})
+        self.assertEqual(q_p2.status_code, 200)
+        self.assertEqual(q_p2.context["page_obj"].paginator.count, 25)
+        self.assertEqual(len(q_p2.context["items"]), 5)
+
+        # Больше 200 проектов возвращаются без обрезки
+        from unittest.mock import patch
+        from portfolio.models import Project
+
+        Project.objects.bulk_create([
+            Project(author=author, title=f"ПоискЛимит {i}", description="описание", status=Project.Status.APPROVED)
+            for i in range(210)
+        ])
+        with patch("core.search._is_sqlite", return_value=False):
+            ids = search_ids("project", "ПоискЛимит")
+            self.assertEqual(len(ids), 210)
+
+    def test_nav_active_not_confused_by_projects_team_subpath(self):
+        author = make_user("nav_author")
+        proj = make_project(author, title="Навигационный проект")
+        self.client.force_login(author)
+        resp = self.client.get(reverse("portfolio:team", args=[proj.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotContains(resp, 'href="/team/" class="active"')
+        self.assertContains(resp, 'href="/projects/" class="active"')
+        self.assertContains(resp, 'data-theme="auto"')
+
+    def test_notifications_mark_only_current_page_and_mark_all_button(self):
+        user = make_user("notif_page_only_user")
+        for i in range(25):
+            Notification.objects.create(recipient=user, text=f"Новое #{i}", is_read=False)
+
+        self.client.force_login(user)
+        p1 = self.client.get(reverse("notifications"))
+        self.assertEqual(p1.status_code, 200)
+        self.assertEqual(p1.context["unread_on_visit"], 20)
+        self.assertEqual(p1.context["remaining_unread"], 5)
+        self.assertContains(p1, "Отметить все прочитанными")
+        self.assertEqual(user.notifications.filter(is_read=False).count(), 5)
+
+        mark_all = self.client.post(reverse("notifications_read_all"))
+        self.assertRedirects(mark_all, reverse("notifications"))
+        self.assertEqual(user.notifications.filter(is_read=False).count(), 0)
+
+    def test_search_db_pagination_exceeds_200_and_highlights_safely(self):
+        from unittest.mock import patch
+        from core.search import rebuild_search_index
+        from portfolio.models import Project
+
+        author = make_user("search_bulk_author")
+        Project.objects.bulk_create([
+            Project(
+                author=author,
+                title=f"СпутникБрянск #{i}",
+                description="Телеметрия <script>alert(1)</script> спутник сигнал",
+                status=Project.Status.APPROVED,
+            )
+            for i in range(215)
+        ])
+        rebuild_search_index()
+
+        # FTS5 DB-пагинация: 215 совпадений (не обрезаются до 200), 11 страниц
+        p11 = self.client.get(reverse("search"), {"q": "спутник", "page": 11})
+        self.assertEqual(p11.status_code, 200)
+        self.assertEqual(p11.context["page_obj"].paginator.count, 215)
+        self.assertEqual(len(p11.context["results"]), 15)
+        self.assertContains(p11, '<mark class="search-hl">')
+        self.assertNotContains(p11, "<script>alert(1)</script>", html=False)
+        self.assertContains(p11, "&lt;script&gt;alert(1)&lt;/script&gt;")
+
+        # ORM fallback DB-пагинация: также без лимита 200
+        with patch("core.search._is_sqlite", return_value=False):
+            fb11 = self.client.get(reverse("search"), {"q": "спутник", "page": 11})
+            self.assertEqual(fb11.status_code, 200)
+            self.assertEqual(fb11.context["page_obj"].paginator.count, 215)
+            self.assertEqual(len(fb11.context["results"]), 15)
+
+    def test_visual_upgrades_sigils_gravity_hero_and_view_transitions(self):
+        from core.templatetags.orbital_sigil import project_sigil, user_sigil
+        from portfolio.models import Project
+
+        author = make_user("sigil_pilot")
+        project = make_project(author, title="Экзопланета <32>")
+        svg1 = project_sigil(project)
+        svg2 = project_sigil(project)
+        self.assertEqual(svg1, svg2)
+        self.assertIn("orbital-sigil-cover", svg1)
+        self.assertNotIn("<32>", svg1)
+        self.assertIn("&lt;32&gt;", svg1)
+
+        u_svg = user_sigil(author)
+        self.assertIn("user-sigil-svg", u_svg)
+
+        home_resp = self.client.get(reverse("home"))
+        self.assertContains(home_resp, 'id="gravity-grid-canvas"')
+        self.assertContains(home_resp, "hero-geo-hud")
+        self.assertContains(home_resp, 'id="edge-space-layer"')
+        self.assertContains(home_resp, 'id="edge-page-canvas"')
+        self.assertContains(home_resp, 'id="cosmic-warp-veil"')
+        self.assertContains(home_resp, "data-warp-toggle")
+        self.assertContains(home_resp, "data-warp-toggle-compact")
+        self.assertContains(home_resp, "visual-fx.js?v=8")
+        self.assertContains(home_resp, "nebula-hero.js?v=3")
+        self.assertContains(home_resp, f"view-transition-name: proj-cover-{project.pk}")
+
+        list_resp = self.client.get(reverse("portfolio:list"))
+        self.assertContains(list_resp, "orbital-sigil-cover")
+        self.assertContains(list_resp, f"view-transition-name: proj-title-{project.pk}")
+
+        detail_resp = self.client.get(project.get_absolute_url())
+        self.assertContains(detail_resp, "orbital-sigil-badge")
+        self.assertContains(detail_resp, f"view-transition-name: proj-cover-{project.pk}")
+        self.assertContains(detail_resp, f"view-transition-name: proj-title-{project.pk}")
+
+        prof_resp = self.client.get(reverse("accounts:profile", args=[author.pk]))
+        self.assertContains(prof_resp, "user-sigil-svg")
+        self.assertContains(prof_resp, 'id="prof-pass-canvas-wrap"')
+
+    def test_edge_telemetry_and_sector_dock_vary_per_tab(self):
+        user = make_user("dock_pilot")
+        checks = [
+            (reverse("home"), 'data-sector="home"', "IT·32 // 53.24°N · ГЛАВНАЯ"),
+            (reverse("portfolio:list"), 'data-sector="projects"', "IT·32 // 53.24°N · ПРОЕКТЫ"),
+            (reverse("team_board:list"), 'data-sector="teams"', "IT·32 // 53.24°N · КОМАНДЫ"),
+            (reverse("events:list"), 'data-sector="events"', "IT·32 // 53.24°N · АФИША"),
+            (reverse("schools"), 'data-sector="schools"', "IT·32 // 53.24°N · АТЛАС ШКОЛ"),
+            (reverse("accounts:profile", args=[user.pk]), 'data-sector="profile"', "IT·32 // 53.24°N · ПРОФИЛЬ"),
+        ]
+        for url, sector_attr, rail_label in checks:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, sector_attr)
+            self.assertContains(resp, rail_label)
+            self.assertContains(resp, "data-theme-toggle-compact")
+
+        # Для авторизованного пользователя правый док содержит прямую ссылку на профиль
+        self.client.force_login(user)
+        auth_resp = self.client.get(reverse("portfolio:list"))
+        self.assertContains(auth_resp, f'href="{reverse("accounts:profile", args=[user.pk])}"')
+
+    def test_about_page_renders_live_stats_and_interactive_modules(self):
+        author = make_user("about_author")
+        make_project(author, title="Проект на вкладке О проекте")
+        resp = self.client.get(reverse("about"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'data-sector="about"')
+        self.assertContains(resp, "about-terminal-card")
+        self.assertContains(resp, "about-radar-toggle")
+        self.assertContains(resp, "about-dino-btn")
+        self.assertContains(resp, "about-flow-tabs")
+        self.assertContains(resp, "about-fx.js?v=1")
+        self.assertEqual(resp.context["stats"]["projects"], 1)

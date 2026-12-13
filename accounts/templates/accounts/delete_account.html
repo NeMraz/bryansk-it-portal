@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Удаление аккаунта · IT-Брянск{% endblock %}
+
+{% block content %}
+<section class="form-block card">
+    <h1>Удаление аккаунта</h1>
+    <p class="form-help">
+        После подтверждения ваш аккаунт, профиль, аватар, проекты, задачи, заявки и комментарии
+        будут удалены без возможности восстановления.
+    </p>
+    <p>
+        Перед удалением вы можете
+        <a href="{% url 'accounts:data_export' %}">скачать копию своих данных в JSON</a>.
+    </p>
+    <form method="post">
+        {% csrf_token %}
+        <div class="form-group">
+            {{ form.password.label_tag }}
+            {{ form.password }}
+            {{ form.password.errors }}
+        </div>
+        <div class="form-group">
+            <label class="checkbox-label">
+                {{ form.confirm }}
+                {{ form.confirm.label }}
+            </label>
+            {{ form.confirm.errors }}
+        </div>
+        <div class="btn-group">
+            <button type="submit" class="btn">Удалить аккаунт навсегда</button>
+            <a href="{% url 'accounts:profile_edit' %}" class="btn-outline">Отмена</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

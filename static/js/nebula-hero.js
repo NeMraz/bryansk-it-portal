@@ -348,9 +348,330 @@
   var renderer = createWebGLRenderer() || create2DRenderer();
   if (!renderer) return;
 
+  function createGravityPlanetarium() {
+    var gCanvas = document.getElementById("gravity-grid-canvas");
+    if (!gCanvas) return null;
+    var gCtx = gCanvas.getContext("2d");
+    if (!gCtx) return null;
+
+    var coordEl = document.getElementById("hero-cursor-coords");
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var gw = 0;
+    var gh = 0;
+
+    // Правильная геодезическая 3D-сфера (подразделённый икосаэдр, 42 вершины, 120 равных рёбер)
+    var icoPhi = (1 + Math.sqrt(5)) / 2;
+    var baseRaw = [
+      [-1, icoPhi, 0], [1, icoPhi, 0], [-1, -icoPhi, 0], [1, -icoPhi, 0],
+      [0, -1, icoPhi], [0, 1, icoPhi], [0, -1, -icoPhi], [0, 1, -icoPhi],
+      [icoPhi, 0, -1], [icoPhi, 0, 1], [-icoPhi, 0, -1], [-icoPhi, 0, 1],
+    ];
+    var sphereNodes = [];
+    var midCache = {};
+    var edgeSet = {};
+    var sphereEdges = [];
+    var colors = ["#27ea9a", "#38bdf8", "#fbbf24", "#a78bfa"];
+
+    function normVec(v) {
+      var len = Math.hypot(v[0], v[1], v[2]) || 1;
+      return [v[0] / len, v[1] / len, v[2] / len];
+    }
+
+    function addNode(v, isPrimary) {
+      var n = normVec(v);
+      var idx = sphereNodes.length;
+      sphereNodes.push({
+        x: n[0],
+        y: n[1],
+        z: n[2],
+        color: isPrimary ? "#27ea9a" : colors[idx % colors.length],
+        size: isPrimary ? 3.1 : 2.1,
+      });
+      return idx;
+    }
+
+    for (var bi = 0; bi < baseRaw.length; bi++) {
+      addNode(baseRaw[bi], true);
+    }
+
+    function midpointIdx(a, b) {
+      var key = a < b ? a + "_" + b : b + "_" + a;
+      if (midCache[key] !== undefined) return midCache[key];
+      var va = sphereNodes[a];
+      var vb = sphereNodes[b];
+      var idx = addNode([(va.x + vb.x) * 0.5, (va.y + vb.y) * 0.5, (va.z + vb.z) * 0.5], false);
+      midCache[key] = idx;
+      return idx;
+    }
+
+    function addEdge(a, b) {
+      var key = a < b ? a + "_" + b : b + "_" + a;
+      if (edgeSet[key]) return;
+      edgeSet[key] = true;
+      sphereEdges.push([a, b]);
+    }
+
+    var icoFaces = [
+      [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+      [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+      [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+      [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+    ];
+
+    for (var fi = 0; fi < icoFaces.length; fi++) {
+      var f = icoFaces[fi];
+      var a = f[0], b = f[1], c = f[2];
+      var ab = midpointIdx(a, b);
+      var bc = midpointIdx(b, c);
+      var ca = midpointIdx(c, a);
+      addEdge(a, ab); addEdge(ab, ca); addEdge(ca, a);
+      addEdge(b, bc); addEdge(bc, ab); addEdge(ab, b);
+      addEdge(c, ca); addEdge(ca, bc); addEdge(bc, c);
+      addEdge(ab, bc); addEdge(bc, ca); addEdge(ca, ab);
+    }
+
+    // Внутренний кристалл-ядро (правильный икосаэдр масштаба 0.36)
+    var coreEdges = [
+      [0, 11], [0, 5], [0, 1], [0, 7], [0, 10],
+      [1, 5], [5, 11], [11, 10], [10, 7], [7, 1],
+      [3, 9], [3, 4], [3, 2], [3, 6], [3, 8],
+      [4, 9], [2, 4], [6, 2], [8, 6], [9, 8],
+      [4, 5], [5, 9], [11, 4], [2, 11], [10, 2],
+      [6, 10], [7, 6], [8, 7], [1, 8], [9, 1],
+    ];
+
+    function resizeGrid() {
+      var cw = gCanvas.clientWidth || 1;
+      var ch = gCanvas.clientHeight || 1;
+      if (cw === gw && ch === gh) return;
+      gw = cw;
+      gh = ch;
+      gCanvas.width = Math.round(gw * dpr);
+      gCanvas.height = Math.round(gh * dpr);
+      gCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function warpPoint(x, y, gx, gy, radius, pull) {
+      var dx = gx - x;
+      var dy = gy - y;
+      var d2 = dx * dx + dy * dy;
+      var r2 = radius * radius;
+      if (d2 >= r2 || d2 < 1) return [x, y, 0];
+      var d = Math.sqrt(d2);
+      var f = Math.pow(1 - d / radius, 2);
+      return [x + (dx / d) * pull * f, y + (dy / d) * pull * f, f];
+    }
+
+    function project3D(nx, ny, nz, ry, rx) {
+      var cy = Math.cos(ry);
+      var sy = Math.sin(ry);
+      var x1 = nx * cy - nz * sy;
+      var z1 = nx * sy + nz * cy;
+
+      var cx = Math.cos(rx);
+      var sx = Math.sin(rx);
+      var y2 = ny * cx - z1 * sx;
+      var z2 = ny * sx + z1 * cx;
+      return { x: x1, y: y2, z: z2 };
+    }
+
+    function renderOverlay(tSec) {
+      resizeGrid();
+      gCtx.clearRect(0, 0, gw, gh);
+
+      // 1. Гравитационная сетка пространства
+      var wellX = gw * (0.5 + pointer.sx * 0.42);
+      var wellY = gh * (0.5 + pointer.sy * 0.42);
+      var radius = Math.min(240, Math.max(150, gw * 0.19));
+      var step = 46;
+      var cols = Math.ceil(gw / step) + 1;
+      var rows = Math.ceil(gh / step) + 1;
+
+      gCtx.lineWidth = 1;
+      for (var c = 0; c <= cols; c++) {
+        var bx = c * step;
+        gCtx.beginPath();
+        gCtx.strokeStyle = "rgba(39, 234, 154, 0.08)";
+        for (var r = 0; r <= rows; r++) {
+          var pt = warpPoint(bx, r * step, wellX, wellY, radius, 26);
+          if (r === 0) gCtx.moveTo(pt[0], pt[1]);
+          else gCtx.lineTo(pt[0], pt[1]);
+        }
+        gCtx.stroke();
+      }
+
+      for (var r2 = 0; r2 <= rows; r2++) {
+        var by = r2 * step;
+        gCtx.beginPath();
+        gCtx.strokeStyle = "rgba(56, 189, 248, 0.07)";
+        for (var c2 = 0; c2 <= cols; c2++) {
+          var pt2 = warpPoint(c2 * step, by, wellX, wellY, radius, 26);
+          if (c2 === 0) gCtx.moveTo(pt2[0], pt2[1]);
+          else gCtx.lineTo(pt2[0], pt2[1]);
+        }
+        gCtx.stroke();
+      }
+
+      // Светящиеся узлы внутри гравитационной линзы
+      for (var gx = 0; gx <= cols; gx++) {
+        for (var gy = 0; gy <= rows; gy++) {
+          var wp = warpPoint(gx * step, gy * step, wellX, wellY, radius, 26);
+          if (wp[2] > 0.12) {
+            gCtx.fillStyle = "rgba(39, 234, 154, " + (wp[2] * 0.6).toFixed(2) + ")";
+            gCtx.fillRect(wp[0] - 1.2, wp[1] - 1.2, 2.4, 2.4);
+          }
+        }
+      }
+
+      // 2. Правильная геодезическая 3D-сфера в открытом слоте справа от карточек
+      var slotEl = document.getElementById("hero-planetarium-slot");
+      var gRect = gCanvas.getBoundingClientRect();
+      var scx = gw * 0.84;
+      var scy = gh * 0.48;
+      var sRadius = Math.min(gw, gh) * 0.24;
+      if (slotEl && gRect.width && gRect.height) {
+        var sRect = slotEl.getBoundingClientRect();
+        if (sRect.width >= 90 && sRect.height >= 90) {
+          scx = (sRect.left - gRect.left) + sRect.width * 0.5;
+          scy = (sRect.top - gRect.top) + Math.max(80, sRect.height - 26) * 0.48;
+          sRadius = Math.min(sRect.width, Math.max(120, sRect.height - 26)) * 0.36;
+        }
+      }
+      var rotY = tSec * 0.28 + pointer.sx * 0.55;
+      var rotX = 0.34 + pointer.sy * 0.32;
+
+      function projPt(nx, ny, nz, ry, rx, scaleR) {
+        var p = project3D(nx, ny, nz, ry, rx);
+        var persp = 3.2 / (3.2 - p.z * 0.72);
+        return {
+          x: scx + p.x * scaleR * persp,
+          y: scy + p.y * scaleR * persp,
+          z: p.z,
+          persp: persp,
+        };
+      }
+
+      // Настоящие 3D-орбиты гироскопа (2 пересекающихся круга + спутники)
+      function drawOrbitRing(ringScale, tiltZ, phaseSpeed, ringColor, satColor) {
+        var segs = 48;
+        var ct = Math.cos(tiltZ);
+        var st = Math.sin(tiltZ);
+        gCtx.lineWidth = 1.15;
+        gCtx.strokeStyle = ringColor;
+        gCtx.beginPath();
+        for (var s = 0; s <= segs; s++) {
+          var ang = (s / segs) * Math.PI * 2;
+          var rx0 = Math.cos(ang) * ringScale;
+          var ry0 = Math.sin(ang) * ringScale;
+          var rx1 = rx0 * ct;
+          var ry1 = rx0 * st;
+          var rz1 = ry0;
+          var rp = projPt(rx1, ry1, rz1, rotY * 0.7, rotX, sRadius);
+          if (s === 0) gCtx.moveTo(rp.x, rp.y);
+          else gCtx.lineTo(rp.x, rp.y);
+        }
+        gCtx.stroke();
+
+        var satAng = tSec * phaseSpeed;
+        var sx0 = Math.cos(satAng) * ringScale;
+        var sy0 = Math.sin(satAng) * ringScale;
+        var sp = projPt(sx0 * ct, sx0 * st, sy0, rotY * 0.7, rotX, sRadius);
+        gCtx.fillStyle = satColor;
+        gCtx.beginPath();
+        gCtx.arc(sp.x, sp.y, 3.2 * sp.persp, 0, Math.PI * 2);
+        gCtx.fill();
+      }
+
+      drawOrbitRing(1.24, 0.38, 0.85, "rgba(39, 234, 154, 0.34)", "#27ea9a");
+      drawOrbitRing(1.15, -0.72, -0.65, "rgba(56, 189, 248, 0.28)", "#facc15");
+
+      // Внутренний светящийся ореол ядра и вращающийся икосаэдр внутри
+      var coreGlow = gCtx.createRadialGradient(scx, scy, 2, scx, scy, sRadius * 0.55);
+      coreGlow.addColorStop(0, "rgba(39, 234, 154, 0.22)");
+      coreGlow.addColorStop(0.55, "rgba(56, 189, 248, 0.08)");
+      coreGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      gCtx.fillStyle = coreGlow;
+      gCtx.beginPath();
+      gCtx.arc(scx, scy, sRadius * 0.55, 0, Math.PI * 2);
+      gCtx.fill();
+
+      var coreProjected = [];
+      for (var ci = 0; ci < 12; ci++) {
+        var cn = sphereNodes[ci];
+        coreProjected.push(projPt(cn.x * 0.38, cn.y * 0.38, cn.z * 0.38, -rotY * 1.4, -rotX * 0.8, sRadius));
+      }
+      gCtx.lineWidth = 1;
+      for (var ce = 0; ce < coreEdges.length; ce++) {
+        var cA = coreProjected[coreEdges[ce][0]];
+        var cB = coreProjected[coreEdges[ce][1]];
+        gCtx.strokeStyle = "rgba(39, 234, 154, 0.34)";
+        gCtx.beginPath();
+        gCtx.moveTo(cA.x, cA.y);
+        gCtx.lineTo(cB.x, cB.y);
+        gCtx.stroke();
+      }
+
+      // Внешняя ровная геодезическая сфера
+      var projected = sphereNodes.map(function (n) {
+        var p = projPt(n.x, n.y, n.z, rotY, rotX, sRadius);
+        return {
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          persp: p.persp,
+          color: n.color,
+          size: n.size,
+        };
+      });
+
+      gCtx.lineWidth = 1.15;
+      for (var e = 0; e < sphereEdges.length; e++) {
+        var pA = projected[sphereEdges[e][0]];
+        var pB = projected[sphereEdges[e][1]];
+        var zAvg = (pA.z + pB.z) * 0.5;
+        var alpha = Math.max(0.11, Math.min(0.62, 0.30 + zAvg * 0.28));
+        gCtx.strokeStyle = zAvg > 0.1
+          ? "rgba(39, 234, 154, " + alpha.toFixed(3) + ")"
+          : "rgba(56, 189, 248, " + alpha.toFixed(3) + ")";
+        gCtx.beginPath();
+        gCtx.moveTo(pA.x, pA.y);
+        gCtx.lineTo(pB.x, pB.y);
+        gCtx.stroke();
+      }
+
+      projected
+        .slice()
+        .sort(function (u, v) { return u.z - v.z; })
+        .forEach(function (pt) {
+          var depthAlpha = Math.max(0.28, Math.min(1, 0.66 + pt.z * 0.34));
+          gCtx.globalAlpha = depthAlpha;
+          gCtx.fillStyle = pt.color;
+          gCtx.beginPath();
+          gCtx.arc(pt.x, pt.y, pt.size * pt.persp, 0, Math.PI * 2);
+          gCtx.fill();
+        });
+      gCtx.globalAlpha = 1;
+
+      if (coordEl) {
+        var lat = (53.2435 + pointer.sy * 0.08).toFixed(4);
+        var lon = (34.3634 + pointer.sx * 0.12).toFixed(4);
+        coordEl.textContent = "WARP // " + lat + "°N " + lon + "°E";
+      }
+    }
+
+    return { render: renderOverlay };
+  }
+
+  var overlayRenderer = createGravityPlanetarium();
+
+  function renderFrame(tSec) {
+    renderer.render(tSec);
+    if (overlayRenderer) overlayRenderer.render(tSec);
+  }
+
   function updateToggleLabel() {
     if (!toggleBtn) return;
-    toggleBtn.textContent = userPaused ? "▶ Анимация фона" : "⏸ Пауза фона";
+    toggleBtn.textContent = userPaused ? "▶ Анимация космоса" : "⏸ Пауза космоса";
   }
 
   function step(now) {
@@ -361,7 +682,7 @@
     pointer.sx += 0.045 * (pointer.x - pointer.sx);
     pointer.sy += 0.045 * (pointer.y - pointer.sy);
     var elapsed = (now - startTime - pauseOffset) * 0.001;
-    renderer.render(elapsed);
+    renderFrame(elapsed);
     rafId = requestAnimationFrame(step);
   }
 
@@ -385,7 +706,7 @@
   }
 
   // Первый статичный кадр отрисовываем сразу (и для reduced-motion)
-  renderer.render(2.4);
+  renderFrame(2.4);
   updateToggleLabel();
 
   if (!userPaused) {
@@ -426,6 +747,6 @@
   }
 
   window.addEventListener("resize", function () {
-    if (userPaused) renderer.render(2.4);
+    if (userPaused) renderFrame(2.4);
   });
 })();

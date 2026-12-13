@@ -23,6 +23,7 @@ from .views import MAX_SKILLS
 from tempfile import TemporaryDirectory
 
 from django.contrib import admin
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 
@@ -36,6 +37,8 @@ NEW_PASSWORD = 'Another-Str0ng-Pass-2027'
 
 class AccountsFlowTests(TestCase):
     def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.media_directory = TemporaryDirectory()
         self.addCleanup(self.media_directory.cleanup)
         media_settings = override_settings(MEDIA_ROOT=self.media_directory.name)
@@ -50,6 +53,9 @@ class AccountsFlowTests(TestCase):
             reverse("accounts:register"),
             {
                 "username": "bryansk_student",
+                "email": "student_private@example.com",
+                "birth_year": "2009",
+                "guardian_consent": "on",
                 "password1": "strong-password-97",
                 "password2": "strong-password-97",
                 "agree": "on",
@@ -123,6 +129,8 @@ class AccountsFlowTests(TestCase):
 
 class AccountAvatarTests(TestCase):
     def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.media_directory = TemporaryDirectory()
         self.addCleanup(self.media_directory.cleanup)
         media_settings = override_settings(MEDIA_ROOT=self.media_directory.name)
@@ -162,11 +170,17 @@ class AccountAvatarTests(TestCase):
 
 
 class AccountRegressionTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
     def test_registration_rejects_weak_password_and_duplicate_username(self):
         weak_response = self.client.post(
             reverse("accounts:register"),
             {
                 "username": "new_student",
+                "birth_year": "2009",
+                "guardian_consent": "on",
                 "password1": "12345",
                 "password2": "12345",
                 "agree": "on",
@@ -182,6 +196,8 @@ class AccountRegressionTests(TestCase):
             reverse("accounts:register"),
             {
                 "username": "existing_student",
+                "birth_year": "2009",
+                "guardian_consent": "on",
                 "password1": PASSWORD,
                 "password2": PASSWORD,
                 "agree": "on",
@@ -812,7 +828,7 @@ class ProfileInteractiveMenuTests(TestCase):
         owner = make_user("radar_owner")
         Profile.objects.update_or_create(
             user=owner,
-            defaults={"school": "Лицей №1", "city": "Брянск"},
+            defaults={"school": "Лицей №1", "city": "Брянск", "show_school_city": True},
         )
         py, _ = Skill.objects.get_or_create(name="Python", defaults={"category": Skill.Category.LANGUAGE})
         dj, _ = Skill.objects.get_or_create(name="Django", defaults={"category": Skill.Category.TECH})
@@ -850,3 +866,295 @@ class ProfileInteractiveMenuTests(TestCase):
         self.client.force_login(owner)
         self_resp = self.client.get(reverse("accounts:profile", args=[owner.pk]))
         self.assertIsNone(self_resp.context["radar_payload"]["viewer"])
+
+
+class AccountPrivacySafetyTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_registration_enforces_age_and_guardian_consent(self):
+        now_year = timezone.now().year
+        too_young = self.client.post(
+            reverse("accounts:register"),
+            {
+                "username": "too_young_kid",
+                "birth_year": str(now_year - 5),
+                "guardian_consent": "on",
+                "password1": PASSWORD,
+                "password2": PASSWORD,
+                "agree": "on",
+            },
+        )
+        self.assertEqual(too_young.status_code, 200)
+        self.assertFalse(User.objects.filter(username="too_young_kid").exists())
+
+        minor_no_guardian = self.client.post(
+            reverse("accounts:register"),
+            {
+                "username": "minor_no_consent",
+                "birth_year": str(now_year - 14),
+                "password1": PASSWORD,
+                "password2": PASSWORD,
+                "agree": "on",
+            },
+        )
+        self.assertEqual(minor_no_guardian.status_code, 200)
+        self.assertContains(minor_no_guardian, "согласия родителя")
+        self.assertFalse(User.objects.filter(username="minor_no_consent").exists())
+
+        adult_ok = self.client.post(
+            reverse("accounts:register"),
+            {
+                "username": "adult_mentor",
+                "birth_year": str(now_year - 22),
+                "password1": PASSWORD,
+                "password2": PASSWORD,
+                "agree": "on",
+            },
+        )
+        self.assertEqual(adult_ok.status_code, 302)
+        self.assertTrue(User.objects.filter(username="adult_mentor").exists())
+
+    def test_profile_privacy_hides_school_city_bio_and_inactive_users(self):
+        owner = make_user("priv_owner")
+        Profile.objects.update_or_create(
+            user=owner,
+            defaults={
+                "school": "Тайная школа №9",
+                "city": "Тайный город",
+                "interests": "Тайные интересы",
+                "about": "Секретное описание",
+            },
+        )
+        PortfolioItem.objects.create(user=owner, title="Секретная работа", year=2026)
+
+        # Гость не видит скрытые по умолчанию школу/город/био
+        anon = self.client.get(reverse("accounts:profile", args=[owner.pk]))
+        self.assertEqual(anon.status_code, 200)
+        self.assertNotContains(anon, "Тайная школа №9")
+        self.assertNotContains(anon, "Тайный город")
+        self.assertNotContains(anon, "Секретное описание")
+
+        # Деактивированный пользователь недоступен обычным посетителям и гостям
+        owner.is_active = False
+        owner.save(update_fields=["is_active"])
+        self.assertEqual(
+            self.client.get(reverse("accounts:profile", args=[owner.pk])).status_code,
+            404,
+        )
+
+    def test_profile_and_portfolio_forms_reject_personal_contacts(self):
+        user = make_user("contact_form_user")
+        self.client.force_login(user)
+
+        bad_prof = self.client.post(
+            reverse("accounts:profile_edit"),
+            {"school": "Школа", "about": "Звоните +7 910 555-44-33"},
+        )
+        self.assertEqual(bad_prof.status_code, 200)
+        self.assertContains(bad_prof, "личные контакты запрещены")
+
+        bad_item = self.client.post(
+            reverse("accounts:portfolio"),
+            {
+                "kind": PortfolioItem.Kind.WORK,
+                "title": "Работа",
+                "year": "2026",
+                "description": "Почта test@example.com",
+            },
+        )
+        self.assertEqual(bad_item.status_code, 200)
+        self.assertContains(bad_item, "личные контакты запрещены")
+
+    def test_data_export_and_self_delete_account(self):
+        import json
+
+        user = make_user("gdpr_user")
+        Profile.objects.update_or_create(user=user, defaults={"city": "Брянск"})
+        make_project(user, title="Проект перед удалением")
+        self.client.force_login(user)
+
+        export_resp = self.client.get(reverse("accounts:data_export"))
+        self.assertEqual(export_resp.status_code, 200)
+        self.assertIn("application/json", export_resp["Content-Type"])
+        exported = json.loads(export_resp.content.decode("utf-8"))
+        self.assertEqual(exported["username"], "gdpr_user")
+        self.assertEqual(exported["projects"][0]["title"], "Проект перед удалением")
+
+        wrong_pw = self.client.post(
+            reverse("accounts:delete_account"),
+            {"password": "wrong", "confirm": "on"},
+        )
+        self.assertEqual(wrong_pw.status_code, 200)
+        self.assertTrue(User.objects.filter(pk=user.pk).exists())
+
+        ok_del = self.client.post(
+            reverse("accounts:delete_account"),
+            {"password": PASSWORD, "confirm": "on"},
+        )
+        self.assertRedirects(ok_del, reverse("home"))
+        self.assertFalse(User.objects.filter(pk=user.pk).exists())
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_login_and_registration_rate_limits_and_cache_password_reset(self):
+        from django.contrib.auth.models import Group
+        from django.core.cache import cache
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        user = make_user("throttle_target")
+        login_url = reverse("accounts:login")
+        for _ in range(8):
+            r = self.client.post(login_url, {"username": "throttle_target", "password": "wrong"})
+            self.assertEqual(r.status_code, 200)
+        locked = self.client.post(login_url, {"username": "throttle_target", "password": PASSWORD})
+        self.assertEqual(locked.status_code, 429)
+
+        reg_url = reverse("accounts:register")
+        for i in range(5):
+            self.client.post(
+                reg_url,
+                {
+                    "username": f"reg_spam_{i}",
+                    "birth_year": "1995",
+                    "password1": PASSWORD,
+                    "password2": PASSWORD,
+                    "agree": "on",
+                },
+            )
+        reg_locked = self.client.post(
+            reg_url,
+            {
+                "username": "reg_spam_extra",
+                "birth_year": "1995",
+                "password1": PASSWORD,
+                "password2": PASSWORD,
+                "agree": "on",
+            },
+        )
+        self.assertEqual(reg_locked.status_code, 429)
+
+        support = make_user("support_cache_actor")
+        support.groups.add(Group.objects.get(name="Поддержка"))
+        self.client.force_login(support)
+        reset_resp = self.client.post(reverse("accounts:password_reset_do", args=[user.pk]))
+        self.assertEqual(reset_resp.status_code, 302)
+        self.assertNotIn("_password_reset_reveals", self.client.session)
+        done_resp = self.client.get(reset_resp["Location"])
+        self.assertEqual(done_resp.status_code, 200)
+        self.assertEqual(self.client.get(reset_resp["Location"]).status_code, 404)
+
+    def test_profile_about_max_length_enforced(self):
+        user = make_user("about_len_user")
+        self.client.force_login(user)
+        resp = self.client.post(
+            reverse("accounts:profile_edit"),
+            {"school": "Школа", "about": "a" * 2001},
+        )
+        self.assertEqual(resp.status_code, 200)
+
+    def test_register_rejects_email_or_phone_as_username(self):
+        for bad_username in ("kid@example.com", "+79101234567"):
+            resp = self.client.post(
+                reverse("accounts:register"),
+                {
+                    "username": bad_username,
+                    "birth_year": "2008",
+                    "guardian_consent": "on",
+                    "password1": PASSWORD,
+                    "password2": PASSWORD,
+                    "agree": "on",
+                },
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "личные контакты запрещены")
+            self.assertFalse(User.objects.filter(username=bad_username).exists())
+
+    def test_trusted_proxy_client_ip_and_account_captcha_and_email_verify(self):
+        from django.core import mail
+        from django.test import RequestFactory
+        from core.throttle import client_ip
+
+        rf = RequestFactory()
+        untrusted_req = rf.get("/", REMOTE_ADDR="198.51.100.5", HTTP_X_FORWARDED_FOR="1.2.3.4")
+        self.assertEqual(client_ip(untrusted_req), "198.51.100.5")
+
+        with override_settings(TRUSTED_PROXY_IPS=["10.0.0.1"]):
+            proxied_req = rf.get(
+                "/",
+                REMOTE_ADDR="10.0.0.1",
+                HTTP_X_FORWARDED_FOR="9.9.9.9, 203.0.113.42, 10.0.0.1",
+            )
+            self.assertEqual(client_ip(proxied_req), "203.0.113.42")
+
+        # 3 неудачи запускают CAPTCHA, а верный ответ с правильным паролем пускает пользователя
+        target = make_user("captcha_user")
+        login_url = reverse("accounts:login")
+        for _ in range(3):
+            r = self.client.post(login_url, {"username": "captcha_user", "password": "bad"})
+            self.assertEqual(r.status_code, 200)
+        self.assertIn("captcha_question", r.context)
+
+        blocked_no_captcha = self.client.post(
+            login_url, {"username": "captcha_user", "password": PASSWORD}
+        )
+        self.assertEqual(blocked_no_captcha.status_code, 200)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        a, b = self.client.session["_login_captcha_q"].split("+")
+        ok_login = self.client.post(
+            login_url,
+            {
+                "username": "captcha_user",
+                "password": PASSWORD,
+                "captcha_answer": str(int(a) + int(b)),
+            },
+        )
+        self.assertEqual(ok_login.status_code, 302)
+        self.assertEqual(int(self.client.session["_auth_user_id"]), target.pk)
+
+        # Лимит по аккаунту с разных IP (12 попыток)
+        self.client.logout()
+        acct_target = make_user("rotating_ip_target")
+        with override_settings(TRUSTED_PROXY_IPS=["127.0.0.1"]):
+            for i in range(12):
+                self.client.post(
+                    login_url,
+                    {"username": "rotating_ip_target", "password": "wrong"},
+                    HTTP_X_FORWARDED_FOR=f"198.51.100.{10 + i}",
+                )
+            acct_locked = self.client.post(
+                login_url,
+                {"username": "rotating_ip_target", "password": PASSWORD},
+                HTTP_X_FORWARDED_FOR="198.51.100.99",
+            )
+            self.assertEqual(acct_locked.status_code, 429)
+
+        # Подтверждение email при включённом SMTP-флаге
+        with override_settings(EMAIL_VERIFICATION_REQUIRED=True):
+            reg_resp = self.client.post(
+                reverse("accounts:register"),
+                {
+                    "username": "smtp_kid",
+                    "email": "parent_check@example.com",
+                    "birth_year": "2008",
+                    "guardian_consent": "on",
+                    "password1": PASSWORD,
+                    "password2": PASSWORD,
+                    "agree": "on",
+                },
+            )
+            self.assertRedirects(reg_resp, reverse("accounts:login"))
+            new_user = User.objects.get(username="smtp_kid")
+            self.assertFalse(new_user.is_active)
+            self.assertEqual(len(mail.outbox), 1)
+            verify_line = next(
+                line for line in mail.outbox[0].body.splitlines() if "/verify-email/" in line
+            )
+            verify_path = verify_line.split("http://testserver", 1)[-1]
+            v_resp = self.client.get(verify_path)
+            self.assertRedirects(v_resp, reverse("accounts:profile", args=[new_user.pk]))
+            new_user.refresh_from_db()
+            self.assertTrue(new_user.is_active)

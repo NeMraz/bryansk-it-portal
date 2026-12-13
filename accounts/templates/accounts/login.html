@@ -17,6 +17,12 @@
             {{ form.password }}
             {{ form.password.errors }}
         </div>
+        {% if captcha_question %}
+            <div class="form-group">
+                <label for="id_captcha_answer">Защитный пример: сколько будет <b>{{ captcha_question }}</b>?</label>
+                <input type="text" name="captcha_answer" id="id_captcha_answer" inputmode="numeric" autocomplete="off" required>
+            </div>
+        {% endif %}
         {% if form.non_field_errors %}
             <div class="errorlist">{{ form.non_field_errors }}</div>
         {% endif %}

@@ -1,11 +1,16 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static orbital_sigil %}
 
 {% block title %}IT-Брянск — Платформа школьников Брянской области{% endblock %}
 
 {% block hero %}
   <section class="cosmic-hero" aria-label="Главный экран">
     <canvas id="nebula-canvas" aria-hidden="true"></canvas>
+    <canvas id="gravity-grid-canvas" aria-hidden="true"></canvas>
+    <div class="hero-geo-hud" aria-hidden="true">
+      <span>53.2435° N · 34.3634° E</span>
+      <span id="hero-cursor-coords">SECTOR // BRYANSK-32</span>
+    </div>
     <div class="container cosmic-hero-inner">
       <div>
         <span class="cosmic-eyebrow">БРЯНСКАЯ ОБЛАСТЬ // IT-ПЛАТФОРМА</span>
@@ -50,6 +55,10 @@
           <span>МАРШРУТ // ОТ ИДЕИ ДО ЗАЩИТЫ</span>
           <b>4 ШАГА</b>
         </div>
+      </div>
+
+      <div class="hero-planetarium-slot" id="hero-planetarium-slot" aria-hidden="true">
+        <span class="hero-planetarium-tag">3D SECTOR // BRYANSK-32</span>
       </div>
     </div>
   </section>
@@ -252,13 +261,15 @@
     <div class="card-grid">
       {% for project in projects %}
         <div class="card">
-          {% if project.image %}
-            <img src="{{ project.image.url }}" alt="{{ project.title }}" loading="lazy" decoding="async">
-          {% else %}
-            <div class="card-placeholder">{{ project.title|slice:":1" }}</div>
-          {% endif %}
+          <div class="card-cover-slot" style="view-transition-name: proj-cover-{{ project.pk }};">
+            {% if project.image %}
+              <img src="{{ project.image.url }}" alt="{{ project.title }}" loading="lazy" decoding="async">
+            {% else %}
+              {% project_sigil project %}
+            {% endif %}
+          </div>
           <p><span class="badge stage-{{ project.stage }}">{{ project.get_stage_display }}</span></p>
-          <h3><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h3>
+          <h3 style="view-transition-name: proj-title-{{ project.pk }};"><a href="{{ project.get_absolute_url }}">{{ project.title }}</a></h3>
           <p class="meta">
             <a href="{% url 'accounts:profile' project.author.id %}">{{ project.author.username }}</a>
             · голосов: {{ project.votes_count }}
@@ -317,6 +328,6 @@
 {% endblock %}
 
 {% block extra_js %}
-  <script src="{% static 'js/nebula-hero.js' %}?v=1" defer></script>
+  <script src="{% static 'js/nebula-hero.js' %}?v=3" defer></script>
   <script src="{% static 'js/skill-graph.js' %}?v=2" defer></script>
 {% endblock %}

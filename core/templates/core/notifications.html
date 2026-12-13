@@ -9,15 +9,26 @@
       <h1>Уведомления</h1>
     </div>
     {% if items %}
-      <form method="post" action="{% url 'notifications_clear' %}" class="inline-form">
-        {% csrf_token %}
-        <button type="submit" class="btn-outline btn-sm">Очистить все</button>
-      </form>
+      <div class="inline-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+        {% if remaining_unread %}
+          <form method="post" action="{% url 'notifications_read_all' %}" class="inline-form">
+            {% csrf_token %}
+            <button type="submit" class="btn-outline btn-sm">Отметить все прочитанными</button>
+          </form>
+        {% endif %}
+        <form method="post" action="{% url 'notifications_clear' %}" class="inline-form">
+          {% csrf_token %}
+          <button type="submit" class="btn-outline btn-sm">Очистить все</button>
+        </form>
+      </div>
     {% endif %}
   </div>
 
-  {% if unread_on_visit %}
-    <p class="meta">Новых при открытии: <b>{{ unread_on_visit }}</b></p>
+  {% if unread_on_visit or remaining_unread %}
+    <p class="meta">
+      {% if unread_on_visit %}Новых на странице: <b>{{ unread_on_visit }}</b>. {% endif %}
+      {% if remaining_unread %}Ещё непрочитанных на других страницах: <b>{{ remaining_unread }}</b>.{% endif %}
+    </p>
   {% endif %}
 
   {% for item in items %}

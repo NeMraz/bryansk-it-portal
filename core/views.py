@@ -1,8 +1,10 @@
 import os
+from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.http import HttpResponse, HttpResponseBadRequest
@@ -14,6 +16,7 @@ from django.views.decorators.http import require_POST
 from accounts.models import Profile, Skill, UserSkill
 from accounts.skills_catalog import TAG_SKILL_ALIASES
 from core.decorators import moderator_required
+from core.images import delete_stored_file
 from core.roles import MENTOR_GROUP
 from events.models import Event
 from portfolio.models import Project, ProjectMember, ProjectUpdate, Tag
@@ -23,7 +26,7 @@ from .forms import ReportForm
 from .models import Report
 from .models import AuditLog
 from .reports import chat_context, describe, find_reportable, get_target
-from .search import KIND_LABELS, search_all
+from .search import KIND_LABELS, search_page
 from .throttle import too_many
 
 
@@ -31,7 +34,9 @@ def build_skill_graph():
     """Собирает граф связей: категория -> навык -> одобренные проекты -> участники/наставники."""
     skills = list(Skill.objects.all())
     user_skills = list(
-        UserSkill.objects.select_related("user", "skill").order_by("user__username")
+        UserSkill.objects.filter(user__is_active=True)
+        .select_related("user", "skill")
+        .order_by("user__username")
     )
     mentor_ids = set(
         get_user_model()
@@ -171,7 +176,21 @@ def home(request):
 
 
 def about(request):
-    return render(request, "core/about.html", {"title": "О проекте"})
+    User = get_user_model()
+    stats = {
+        "projects": Project.objects.filter(status=Project.Status.APPROVED).count(),
+        "users": User.objects.filter(is_active=True).count(),
+        "teams": TeamPost.objects.filter(
+            status=TeamPost.Status.APPROVED, is_open=True
+        ).count(),
+        "skills": Skill.objects.count(),
+        "events": Event.objects.filter(is_published=True).count(),
+    }
+    return render(
+        request,
+        "core/about.html",
+        {"title": "О проекте", "stats": stats},
+    )
 
 
 def schools_atlas(request):
@@ -181,7 +200,7 @@ def schools_atlas(request):
 
     profiles = (
         Profile.objects.select_related("user")
-        .filter(user__is_active=True)
+        .filter(user__is_active=True, show_school_city=True)
         .exclude(school="")
     )
 
@@ -251,10 +270,16 @@ def schools_atlas(request):
                 bucket["devlogs"] += proj.updates_count
 
     centers = []
+    visible_cities = set()
     q_low = q.lower()
     city_low = city_filter.lower()
     for bucket in schools_map.values():
+        participants = len(bucket["user_ids"])
+        # Защита от косвенной идентификации ребёнка в малочисленных школах (k-анонимность)
+        if participants < 2:
+            continue
         cities_sorted = sorted(bucket["cities"])
+        visible_cities.update(cities_sorted)
         if city_low and all(c.lower() != city_low for c in cities_sorted):
             continue
         top_skills = [
@@ -271,7 +296,6 @@ def schools_atlas(request):
             if q_low not in haystack:
                 continue
 
-        participants = len(bucket["user_ids"])
         projects_count = len(bucket["projects"])
         score = (
             projects_count * 10
@@ -318,7 +342,7 @@ def schools_atlas(request):
         "centers": len(centers),
         "participants": sum(c["participants"] for c in centers),
         "projects": sum(c["projects_count"] for c in centers),
-        "cities": len(all_cities),
+        "cities": len(visible_cities),
     }
 
     return render(
@@ -327,7 +351,7 @@ def schools_atlas(request):
         {
             "centers": centers,
             "top_chart": top_chart,
-            "cities": sorted(all_cities),
+            "cities": sorted(visible_cities),
             "city_filter": city_filter,
             "q": q,
             "summary": summary,
@@ -336,21 +360,34 @@ def schools_atlas(request):
 
 
 def search(request):
-    """Единый быстрый поиск (FTS5) по всему порталу."""
+    """Единый быстрый поиск (FTS5) по всему порталу с пагинацией."""
     q = request.GET.get("q", "").strip()[:100]
     kind = request.GET.get("kind", "")
-    if kind not in KIND_LABELS:
+    allow_users = request.user.is_authenticated
+    if kind not in KIND_LABELS or (kind == "user" and not allow_users):
         kind = ""
 
-    results = search_all(q, kind=kind) if q else []
+    page_obj = (
+        search_page(q, kind=kind, page_number=request.GET.get("page"), per_page=20, allow_users=allow_users)
+        if q
+        else None
+    )
+    results = list(page_obj.object_list) if page_obj is not None else []
+    search_params = {}
+    if q:
+        search_params["q"] = q
+    if kind:
+        search_params["kind"] = kind
+
     kind_choices = [
         ("", "Всё"),
         ("project", "Проекты"),
         ("team_post", "Команды"),
         ("event", "События"),
-        ("user", "Участники"),
-        ("skill", "Навыки"),
     ]
+    if allow_users:
+        kind_choices.append(("user", "Участники"))
+    kind_choices.append(("skill", "Навыки"))
     return render(
         request,
         "core/search.html",
@@ -359,27 +396,46 @@ def search(request):
             "kind": kind,
             "kind_choices": kind_choices,
             "results": results,
+            "page_obj": page_obj,
+            "filter_query": urlencode(search_params),
         },
     )
 
 
 @login_required
 def notification_list(request):
-    """Показывает уведомления с пагинацией, выделяет новые и отмечает прочитанными."""
+    """Показывает уведомления с пагинацией и отмечает прочитанными только текущую страницу."""
     qs = request.user.notifications.all()
-    unread_ids = set(qs.filter(is_read=False).values_list("pk", flat=True))
+    total_unread = qs.filter(is_read=False).count()
     paginator = Paginator(qs, 20)
     page_obj = paginator.get_page(request.GET.get("page"))
     items = list(page_obj.object_list)
+    page_unread_ids = [item.pk for item in items if not item.is_read]
     for item in items:
-        item.just_read = item.pk in unread_ids
-    if unread_ids:
-        request.user.notifications.filter(pk__in=unread_ids).update(is_read=True)
+        item.just_read = not item.is_read
+    if page_unread_ids:
+        request.user.notifications.filter(pk__in=page_unread_ids).update(is_read=True)
+    remaining_unread = max(0, total_unread - len(page_unread_ids))
     return render(
         request,
         "core/notifications.html",
-        {"items": items, "page_obj": page_obj, "unread_on_visit": len(unread_ids)},
+        {
+            "items": items,
+            "page_obj": page_obj,
+            "unread_on_visit": len(page_unread_ids),
+            "remaining_unread": remaining_unread,
+        },
     )
+
+
+@login_required
+@require_POST
+def notification_mark_all_read(request):
+    """Отмечает прочитанными все уведомления текущего пользователя."""
+    updated = request.user.notifications.filter(is_read=False).update(is_read=True)
+    if updated:
+        messages.success(request, "Все уведомления отмечены прочитанными.")
+    return redirect("notifications")
 
 
 @login_required
@@ -400,7 +456,9 @@ def report_create(request, kind, pk):
         messages.error(request, "Нельзя пожаловаться на свой материал.")
         return redirect(url)
 
-    if Report.objects.filter(reporter=request.user, kind=kind, object_id=pk).exists():
+    if Report.objects.filter(
+        reporter=request.user, kind=kind, object_id=pk, status=Report.Status.NEW
+    ).exists():
         messages.info(
             request,
             "Вы уже отправляли жалобу на этот материал. Модераторы её рассмотрят.",
@@ -425,6 +483,7 @@ def report_create(request, kind, pk):
                 reporter=request.user,
                 kind=kind,
                 object_id=pk,
+                status=Report.Status.NEW,
                 defaults={
                     "reason": form.cleaned_data["reason"],
                     "details": form.cleaned_data["details"],
@@ -450,14 +509,15 @@ def report_create(request, kind, pk):
 
 @moderator_required
 def report_queue(request):
-    """Показывает модераторам очередь новых жалоб."""
-    reports = (
+    """Показывает модераторам очередь новых жалоб с пагинацией."""
+    reports_qs = (
         Report.objects.filter(status=Report.Status.NEW)
         .select_related("reporter")
-        .order_by("created_at")[:50]
+        .order_by("created_at")
     )
+    page_obj = Paginator(reports_qs, 20).get_page(request.GET.get("page"))
     items = []
-    for report in reports:
+    for report in page_obj.object_list:
         target = get_target(report)
         item = {'report': report, 'target': target, 'deletable': report.kind in DELETABLE_KINDS}
         if target is not None:
@@ -466,27 +526,56 @@ def report_queue(request):
             if report.kind == 'chat_message':
                 item['context'] = chat_context(target)
         items.append(item)
-    return render(request, "core/report_queue.html", {"items": items})
+    return render(
+        request,
+        "core/report_queue.html",
+        {"items": items, "page_obj": page_obj},
+    )
 
 
 @moderator_required
 @require_POST
 def report_handle(request, pk):
-    """Закрывает жалобу или удаляет нарушающий комментарий/отклик."""
+    """Закрывает жалобу или удаляет нарушающий материал (с запретом самомодерации и аудитом)."""
     report = get_object_or_404(Report, pk=pk, status=Report.Status.NEW)
+    target = get_target(report)
+    if target is not None:
+        target_author, _, _ = describe(report.kind, target)
+        if target_author == request.user:
+            raise PermissionDenied
+
     action = request.POST.get("action")
     now = timezone.now()
 
     if action == 'delete' and report.kind in DELETABLE_KINDS:
-        target = get_target(report)
         if target is not None:
             if report.kind == 'chat_message':
                 target.soft_delete(request.user)
                 AuditLog.objects.create(
                     actor=request.user, action='chat_message_removed', target=target.author.username
                 )
+            elif report.kind == 'profile':
+                if target.avatar:
+                    delete_stored_file(target.avatar.storage, target.avatar.name)
+                target.school = ""
+                target.city = ""
+                target.interests = ""
+                target.about = ""
+                target.avatar = ""
+                target.show_school_city = False
+                target.show_bio = False
+                target.save()
+                AuditLog.objects.create(
+                    actor=request.user, action='profile_cleared', target=target.user.username
+                )
             else:
+                target_author, _, _ = describe(report.kind, target)
                 target.delete()
+                AuditLog.objects.create(
+                    actor=request.user,
+                    action=f'report_deleted_{report.kind}',
+                    target=target_author.username,
+                )
         Report.objects.filter(
             kind=report.kind,
             object_id=report.object_id,
@@ -509,6 +598,11 @@ def report_handle(request, pk):
         report.handled_by = request.user
         report.handled_at = now
         report.save(update_fields=["status", "handled_by", "handled_at"])
+        AuditLog.objects.create(
+            actor=request.user,
+            action=f"report_{report.status}",
+            target=f"{report.kind}:{report.object_id}",
+        )
         messages.success(request, "Жалоба закрыта.")
     else:
         return HttpResponseBadRequest("Неизвестное действие")
@@ -538,5 +632,5 @@ def robots_txt(request):
     )
 
 
-# Материалы, которые модератор может удалить прямо из очереди жалоб
-DELETABLE_KINDS = ('comment', 'response', 'portfolio_item', 'profile_comment', 'team_application', 'chat_message')
+# Материалы, которые модератор может удалить или очистить прямо из очереди жалоб
+DELETABLE_KINDS = ('comment', 'response', 'portfolio_item', 'profile_comment', 'team_application', 'chat_message', 'profile')

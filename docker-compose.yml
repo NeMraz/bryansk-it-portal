@@ -1,0 +1,22 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: it-bryansk:latest
+    ports:
+      - "8000:8000"
+    environment:
+      DJANGO_DEBUG: "0"
+      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:-change-me-in-production-to-a-long-random-50-char-key}"
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      DJANGO_DB_PATH: "/app/data/db.sqlite3"
+      DJANGO_DB_CACHE: "1"
+      DJANGO_CHAT_ENABLED: "${DJANGO_CHAT_ENABLED:-0}"
+    volumes:
+      - app_data:/app/data
+      - app_media:/app/media
+
+volumes:
+  app_data:
+  app_media:

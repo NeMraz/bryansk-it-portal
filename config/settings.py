@@ -1,12 +1,8 @@
 import os
+from importlib.util import find_spec
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-_data_dir_env = os.environ.get("DJANGO_DATA_DIR", "").strip()
-DATA_DIR = Path(_data_dir_env) if _data_dir_env else BASE_DIR
-if _data_dir_env:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    (DATA_DIR / "media").mkdir(parents=True, exist_ok=True)
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key")
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
@@ -65,7 +61,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": DATA_DIR / "db.sqlite3",
+        "NAME": Path(os.environ.get("DJANGO_DB_PATH") or (BASE_DIR / "db.sqlite3")),
     }
 }
 
@@ -86,7 +82,7 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 MEDIA_URL = "/media/"
-MEDIA_ROOT = DATA_DIR / "media"
+MEDIA_ROOT = BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -127,6 +123,65 @@ LOGGING = {
 }
 
 
+# Кэш (для rate-limit в продакшне используйте Redis или DB cache)
+_REDIS_URL = os.environ.get("DJANGO_REDIS_URL", "").strip()
+if _REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": _REDIS_URL,
+        }
+    }
+elif os.environ.get("DJANGO_DB_CACHE") == "1":
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": os.environ.get("DJANGO_DB_CACHE_TABLE", "core_cache_table"),
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        }
+    }
+
+# IP доверенных обратных прокси (Nginx/Caddy/ingress) для корректного X-Forwarded-For
+TRUSTED_PROXY_IPS = [
+    ip.strip() for ip in os.environ.get("DJANGO_TRUSTED_PROXY_IPS", "").split(",") if ip.strip()
+]
+
+# Настройки SMTP и подтверждения email при регистрации
+_EMAIL_HOST = os.environ.get("DJANGO_EMAIL_HOST", "").strip()
+if _EMAIL_HOST:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_HOST = _EMAIL_HOST
+    EMAIL_PORT = int(os.environ.get("DJANGO_EMAIL_PORT", "587"))
+    EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_HOST_USER", "")
+    EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_HOST_PASSWORD", "")
+    EMAIL_USE_TLS = os.environ.get("DJANGO_EMAIL_USE_TLS", "1") == "1"
+else:
+    EMAIL_BACKEND = os.environ.get(
+        "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
+    )
+DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_DEFAULT_FROM_EMAIL", "noreply@it-bryansk.local")
+EMAIL_VERIFICATION_REQUIRED = (
+    os.environ.get("DJANGO_REQUIRE_EMAIL_VERIFICATION", "1" if _EMAIL_HOST else "0") == "1"
+)
+
 # Чат команд. На сервере по умолчанию выключен: включайте переменной
 # окружения DJANGO_CHAT_ENABLED=1, когда организация-владелец это одобрит
 CHAT_ENABLED = os.environ.get('DJANGO_CHAT_ENABLED', '1' if DEBUG else '0') == '1'
+
+if not DEBUG and find_spec("whitenoise") is not None:
+    MIDDLEWARE = [
+        MIDDLEWARE[0],
+        "whitenoise.middleware.WhiteNoiseMiddleware",
+        *MIDDLEWARE[1:],
+    ]
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {
+            "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+        },
+    }

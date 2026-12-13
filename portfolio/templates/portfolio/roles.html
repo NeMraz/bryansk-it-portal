@@ -4,7 +4,7 @@
   <h1>Роли и разрешения: «{{ project.title }}»</h1>
   <p>Вы создатель проекта и всегда можете всё. Остальным участникам вы выдаёте роли.
      Роль определяет, что человек может делать в чате.</p>
-  <p><a href="{% url 'portfolio:chat' project.pk %}">Чат команды</a> ·
+  <p>{% if chat_enabled %}<a href="{% url 'portfolio:chat' project.pk %}">Чат команды</a> · {% endif %}
      <a href="{% url 'portfolio:team' project.pk %}">Управление командой</a> ·
      <a href="{{ project.get_absolute_url }}">К проекту</a></p>
 

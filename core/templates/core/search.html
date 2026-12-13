@@ -25,7 +25,7 @@
   </form>
 
   {% if q %}
-    <p class="meta">Найдено результатов: <b>{{ results|length }}</b></p>
+    <p class="meta">Найдено результатов: <b>{{ page_obj.paginator.count }}</b></p>
     <div class="chat-directory">
       {% for item in results %}
         <a href="{{ item.url }}" class="chat-directory-card">
@@ -34,8 +34,8 @@
               <span class="badge badge-approved">{{ item.kind_label }}</span>
               <h3>{{ item.title }}</h3>
             </div>
-            {% if item.snippet %}
-              <p class="chat-directory-preview">{{ item.snippet }}</p>
+            {% if item.snippet_html %}
+              <p class="chat-directory-preview">{{ item.snippet_html }}</p>
             {% endif %}
           </div>
           <span class="btn-outline btn-sm">Открыть →</span>
@@ -47,6 +47,7 @@
         </div>
       {% endfor %}
     </div>
+    {% include "includes/pagination.html" %}
   {% else %}
     <div class="status">
       <p>Ищите сразу по опубликованным проектам, объявлениям команд, событиям афиши, участникам и навыкам.</p>

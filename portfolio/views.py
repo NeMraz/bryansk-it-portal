@@ -19,10 +19,12 @@ from accounts.skills_catalog import TAG_SKILL_ALIASES
 from core.decorators import moderator_required
 from core.editing import EDIT_WINDOW_MINUTES, can_edit, mark_editable
 from core.images import delete_stored_file
+from core.models import AuditLog
 from core.notifications import notify
 from core.roles import MENTOR_GROUP, MODERATE, is_mentor
 from core.search import search_ids
 from core.throttle import too_many
+from core.validators import has_personal_contacts
 
 from .forms import CommentForm, MentorReviewForm, ModerationForm, ProjectForm, ProjectUpdateForm
 from .models import (
@@ -196,10 +198,13 @@ def project_list(request):
     paginator = Paginator(projects, 9)
     page_obj = paginator.get_page(request.GET.get("page"))
     tags = Tag.objects.filter(projects__status=Project.Status.APPROVED).distinct()
-    filter_params = {"q": q, "tag": selected_tag or ""}
+    base_params = {}
+    if q:
+        base_params["q"] = q
+    if selected_tag:
+        base_params["tag"] = selected_tag
     if stage:
-        filter_params["stage"] = stage
-    filter_params["sort"] = sort
+        base_params["stage"] = stage
     return render(
         request,
         "portfolio/project_list.html",
@@ -211,7 +216,8 @@ def project_list(request):
             "stage": stage,
             "stages": Project.Stage.choices,
             "tags": tags,
-            "filter_query": urlencode(filter_params),
+            "filter_no_sort_query": urlencode(base_params),
+            "filter_query": urlencode({**base_params, "sort": sort}),
             "star_system_data": star_system_data,
         },
     )
@@ -249,17 +255,23 @@ def project_detail(request, pk):
         if can_mentor_review
         else None
     )
+    comments_page = Paginator(project.comments.select_related("author"), 20).get_page(
+        request.GET.get("cpage")
+    )
+    updates_page = Paginator(project.updates.select_related("author"), 10).get_page(
+        request.GET.get("dpage")
+    )
     return render(
         request,
         "portfolio/project_detail.html",
         {
             "project": project,
             **team_context(request, project),
-            "comments": mark_editable(
-                list(project.comments.select_related("author")), request.user
-            ),
+            "comments": mark_editable(list(comments_page.object_list), request.user),
+            "comments_page": comments_page,
             "comment_form": CommentForm(),
-            "updates": project.updates.select_related("author"),
+            "updates": updates_page.object_list,
+            "updates_page": updates_page,
             "devlog_form": ProjectUpdateForm(),
             "can_post_devlog": can_post_devlog,
             "mentor_reviews": mentor_reviews,
@@ -339,11 +351,16 @@ def vote_toggle(request, pk):
 @login_required
 def my_projects(request):
     """Мои проекты со статусами модерации."""
-    projects = Project.objects.filter(author=request.user).order_by("-created_at")
+    qs = Project.objects.filter(author=request.user).order_by("-created_at")
+    page_obj = Paginator(qs, 12).get_page(request.GET.get("page"))
     return render(
         request,
         "portfolio/my_projects.html",
-        {"projects": projects, "stage_choices": Project.Stage.choices},
+        {
+            "projects": page_obj.object_list,
+            "page_obj": page_obj,
+            "stage_choices": Project.Stage.choices,
+        },
     )
 
 
@@ -462,7 +479,7 @@ def favorite_toggle(request, pk):
 @login_required
 def favorites_list(request):
     """Показывает избранные опубликованные проекты текущего пользователя."""
-    projects = (
+    qs = (
         Project.objects.filter(
             favorited_by__user=request.user,
             status=Project.Status.APPROVED,
@@ -472,59 +489,72 @@ def favorites_list(request):
         .annotate(votes_count=Count("votes", distinct=True))
         .order_by("-created_at")
     )
-    return render(request, "portfolio/favorites.html", {"projects": projects})
+    page_obj = Paginator(qs, 12).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "portfolio/favorites.html",
+        {"projects": page_obj.object_list, "page_obj": page_obj},
+    )
 
 
 @moderator_required
 def moderation_queue(request):
     """Очередь проектов на проверку. Самые старые — первыми."""
-    projects = (
+    qs = (
         Project.objects.filter(status=Project.Status.PENDING)
         .select_related("author")
         .order_by("created_at")
     )
-    return render(request, "portfolio/moderation_queue.html", {"projects": projects})
+    page_obj = Paginator(qs, 20).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "portfolio/moderation_queue.html",
+        {"projects": page_obj.object_list, "page_obj": page_obj},
+    )
 
 
 @moderator_required
 def moderate_project(request, pk):
-    """Проверка проекта модератором."""
+    """Проверка проекта модератором с единой валидацией и журналом аудита."""
     project = get_object_or_404(Project, pk=pk)
+    if project.author == request.user:
+        raise PermissionDenied
 
-    if request.method == "POST":
-        form = ModerationForm(request.POST)
+    form = ModerationForm(request.POST or None, initial={"comment": project.moderator_comment})
+    if request.method == "POST" and form.is_valid():
         action = request.POST.get("action")
+        comment = form.cleaned_data["comment"].strip()
         if action == "approve":
             project.status = Project.Status.APPROVED
-            project.moderator_comment = form.data.get("comment", "")
-            project.moderated_at = timezone.now()
-            project.save()
+        elif action == "reject" and comment:
+            project.status = Project.Status.REJECTED
+        else:
+            form.add_error("comment", "Комментарий обязателен для отклонения проекта.")
+            return render(request, "portfolio/moderate.html", {"project": project, "form": form})
+
+        project.moderator_comment = comment
+        project.moderated_at = timezone.now()
+        project.save()
+        AuditLog.objects.create(
+            actor=request.user,
+            action=f"project_{project.status}",
+            target=project.title[:100],
+        )
+        if project.status == Project.Status.APPROVED:
             notify(
                 project.author,
                 f"Ваш проект «{project.title}» опубликован.",
                 project.get_absolute_url(),
             )
             messages.success(request, "Проект опубликован.")
-            return redirect("portfolio:moderation")
-
-        if action == "reject":
-            comment = form.data.get("comment", "").strip()
-            if not comment:
-                form.add_error("comment", "Комментарий обязателен для отклонения проекта.")
-            else:
-                project.status = Project.Status.REJECTED
-                project.moderator_comment = comment
-                project.moderated_at = timezone.now()
-                project.save()
-                notify(
-                    project.author,
-                    f"Проект «{project.title}» отклонён: {comment}",
-                    reverse("portfolio:my"),
-                )
-                messages.success(request, "Проект отклонён и отправлен автору.")
-                return redirect("portfolio:moderation")
-    else:
-        form = ModerationForm(initial={"comment": project.moderator_comment})
+        else:
+            notify(
+                project.author,
+                f"Проект «{project.title}» отклонён: {comment}",
+                reverse("portfolio:my"),
+            )
+            messages.success(request, "Проект отклонён и отправлен автору.")
+        return redirect("portfolio:moderation")
 
     return render(request, "portfolio/moderate.html", {"project": project, "form": form})
 
@@ -663,6 +693,8 @@ def team_apply(request, pk):
     )
     if too_many(applied, limit=5, minutes=60):
         messages.error(request, 'Вы подали слишком много заявок за час. Попробуйте позже.')
+    elif has_personal_contacts(message):
+        messages.error(request, 'Не указывайте в заявке номер телефона или адрес почты.')
     else:
         ok, text = apply_to_team(project, request.user, message)
         (messages.success if ok else messages.error)(request, text)

@@ -14,7 +14,9 @@
     </div>
     <div class="btn-group">
       <a href="{{ project.get_absolute_url }}#devlog" class="btn-outline btn-sm">К проекту и девлогу</a>
-      <a href="{% url 'portfolio:chat' project.pk %}" class="btn btn-sm">💬 Чат команды</a>
+      {% if chat_enabled %}
+        <a href="{% url 'portfolio:chat' project.pk %}" class="btn btn-sm">💬 Чат команды</a>
+      {% endif %}
       {% if user == project.author %}
         <a href="{% url 'portfolio:team' project.pk %}" class="btn-outline btn-sm">Команда</a>
       {% endif %}

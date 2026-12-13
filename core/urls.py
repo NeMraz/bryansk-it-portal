@@ -10,6 +10,11 @@ urlpatterns = [
     path("search/", views.search, name="search"),
     path("notifications/", views.notification_list, name="notifications"),
     path(
+        "notifications/read-all/",
+        views.notification_mark_all_read,
+        name="notifications_read_all",
+    ),
+    path(
         "notifications/clear/",
         views.notification_clear,
         name="notifications_clear",

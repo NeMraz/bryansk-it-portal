@@ -1,7 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from datetime import timedelta
 
@@ -946,3 +946,173 @@ class OrbitalKanbanBoardTests(TestCase):
         self.client.force_login(self.author)
         self.assertEqual(self.client.post(del_url).status_code, 302)
         self.assertFalse(BoardTask.objects.filter(pk=task.pk).exists())
+
+
+class RemoderationTeamChatRolesTests(TestCase):
+    def setUp(self):
+        self.author = make_user("remod_author")
+        self.member = make_user("remod_member")
+        self.applicant = make_user("remod_applicant")
+        self.mentor = make_user("remod_mentor")
+        self.mentor.groups.add(Group.objects.get(name="Наставники"))
+        self.project = make_project(
+            self.author,
+            title="Командный проект до правки",
+            mentor=self.mentor,
+        )
+        ProjectMember.objects.create(
+            project=self.project,
+            user=self.member,
+            status=ProjectMember.Status.ACCEPTED,
+        )
+        ProjectMember.objects.create(
+            project=self.project,
+            user=self.applicant,
+            status=ProjectMember.Status.APPLIED,
+            message="Хочу в команду",
+        )
+
+    def test_remoderation_hides_chat_roles_accept_links_and_blocks_404_routes(self):
+        # Редактирование переводит проект в pending
+        self.client.force_login(self.author)
+        edit_resp = self.client.post(
+            reverse("portfolio:edit", args=[self.project.pk]),
+            {
+                "title": "Командный проект после правки",
+                "description": "Новое описание без контактов",
+                "stage": Project.Stage.IN_PROGRESS,
+            },
+        )
+        self.assertEqual(edit_resp.status_code, 302)
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.status, Project.Status.PENDING)
+
+        chat_url = reverse("portfolio:chat", args=[self.project.pk])
+        roles_url = reverse("portfolio:roles", args=[self.project.pk])
+        app_url = reverse("portfolio:team_application", args=[self.project.pk, self.applicant.pk])
+        set_role_url = reverse("portfolio:team_set_role", args=[self.project.pk, self.member.pk])
+
+        # На странице команды скрыты чат, роли и кнопки принятия/отклонения заявок
+        team_page = self.client.get(reverse("portfolio:team", args=[self.project.pk]))
+        self.assertEqual(team_page.status_code, 200)
+        self.assertNotContains(team_page, chat_url)
+        self.assertNotContains(team_page, roles_url)
+        self.assertNotContains(team_page, app_url)
+
+        # На странице проекта нет нижней (или верхней) ссылки на чат команды
+        detail_page = self.client.get(reverse("portfolio:detail", args=[self.project.pk]))
+        self.assertEqual(detail_page.status_code, 200)
+        self.assertNotContains(detail_page, chat_url)
+
+        # Чат, роли и обработка заявок возвращают 404 при pending
+        self.assertEqual(self.client.get(roles_url).status_code, 404)
+        self.assertEqual(self.client.post(set_role_url, {"role": "1"}).status_code, 404)
+        self.assertEqual(self.client.post(app_url, {"action": "accept"}).status_code, 404)
+
+        for user in (self.author, self.member, self.mentor):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(chat_url).status_code, 404)
+
+    def test_project_and_comment_forms_reject_personal_contacts(self):
+        self.client.force_login(self.author)
+        proj_resp = self.client.post(
+            reverse("portfolio:create"),
+            {"title": "Мой проект", "description": "Пишите мне на student@example.com"},
+        )
+        self.assertEqual(proj_resp.status_code, 200)
+        self.assertContains(proj_resp, "личные контакты запрещены")
+
+        comment_resp = self.client.post(
+            reverse("portfolio:comment_create", args=[self.project.pk]),
+            {"text": "Звоните +7 (999) 123-45-67"},
+        )
+        self.assertEqual(comment_resp.status_code, 302)
+        self.assertFalse(Comment.objects.filter(project=self.project).exists())
+
+
+class P2ModerationPaginationChatLinksTests(TestCase):
+    def test_moderation_prevents_self_moderation_validates_length_and_logs_audit(self):
+        from core.models import AuditLog
+
+        mod = make_user("proj_mod")
+        mod.groups.add(Group.objects.get(name="Модераторы"))
+        own_pending = make_project(mod, approved=False, title="Свой проект модератора")
+        other_author = make_user("proj_other_author")
+        other_pending = make_project(other_author, approved=False, title="Чужой проект")
+
+        self.client.force_login(mod)
+        # Запрет самомодерации
+        self.assertEqual(
+            self.client.post(reverse("portfolio:moderate", args=[own_pending.pk]), {"action": "approve"}).status_code,
+            403,
+        )
+        own_pending.refresh_from_db()
+        self.assertEqual(own_pending.status, Project.Status.PENDING)
+
+        # Проверка max_length=1000 в ModerationForm
+        too_long = self.client.post(
+            reverse("portfolio:moderate", args=[other_pending.pk]),
+            {"action": "approve", "comment": "а" * 1001},
+        )
+        self.assertEqual(too_long.status_code, 200)
+        other_pending.refresh_from_db()
+        self.assertEqual(other_pending.status, Project.Status.PENDING)
+
+        # Нормальное одобрение записывает AuditLog
+        ok = self.client.post(
+            reverse("portfolio:moderate", args=[other_pending.pk]),
+            {"action": "approve", "comment": "Отлично"},
+        )
+        self.assertEqual(ok.status_code, 302)
+        other_pending.refresh_from_db()
+        self.assertEqual(other_pending.status, Project.Status.APPROVED)
+        self.assertTrue(
+            AuditLog.objects.filter(actor=mod, action="project_approved", target="Чужой проект").exists()
+        )
+
+    def test_chat_links_hidden_when_chat_disabled_and_sort_url_not_duplicated(self):
+        author = make_user("p2_author")
+        p = make_project(author, title="Тестовый проект P2")
+        self.client.force_login(author)
+
+        with override_settings(CHAT_ENABLED=False):
+            chat_url = reverse("portfolio:chat", args=[p.pk])
+            for url in (
+                reverse("portfolio:detail", args=[p.pk]),
+                reverse("portfolio:team", args=[p.pk]),
+                reverse("portfolio:roles", args=[p.pk]),
+                reverse("portfolio:board", args=[p.pk]),
+                reverse("portfolio:my"),
+            ):
+                resp = self.client.get(url)
+                self.assertEqual(resp.status_code, 200)
+                self.assertNotContains(resp, chat_url)
+
+        list_resp = self.client.get(reverse("portfolio:list"), {"sort": "new", "q": "Тестовый"})
+        self.assertNotContains(list_resp, "sort=new&amp;sort=popular")
+        self.assertContains(list_resp, "q=%D0%A2%D0%B5%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9&amp;sort=popular")
+
+    def test_project_description_max_length_and_list_paginators(self):
+        author = make_user("p2_pager")
+        self.client.force_login(author)
+        too_long = self.client.post(
+            reverse("portfolio:create"),
+            {"title": "Слишком длинный", "description": "x" * 5001},
+        )
+        self.assertEqual(too_long.status_code, 200)
+
+        p = make_project(author, title="Большой проект")
+        for i in range(23):
+            Comment.objects.create(project=p, author=author, text=f"Комментарий #{i}")
+        for i in range(13):
+            make_project(author, title=f"Проект #{i}")
+
+        det = self.client.get(reverse("portfolio:detail", args=[p.pk]), {"cpage": 2})
+        self.assertEqual(det.status_code, 200)
+        self.assertEqual(det.context["comments_page"].paginator.count, 23)
+        self.assertEqual(len(det.context["comments"]), 3)
+
+        my_p2 = self.client.get(reverse("portfolio:my"), {"page": 2})
+        self.assertEqual(my_p2.status_code, 200)
+        self.assertEqual(my_p2.context["page_obj"].paginator.count, 14)
+        self.assertEqual(len(my_p2.context["projects"]), 2)

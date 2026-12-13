@@ -14,6 +14,7 @@ class Report(models.Model):
         PROFILE_COMMENT = 'profile_comment', 'Комментарий в профиле'
         CHAT_MESSAGE = 'chat_message', 'Сообщение в чате'
         TEAM_APPLICATION = 'team_application', 'Заявка в команду'
+        PROFILE = 'profile', 'Профиль / аватар'
 
     class Reason(models.TextChoices):
         SPAM = "spam", "Спам или реклама"
@@ -60,7 +61,8 @@ class Report(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["reporter", "kind", "object_id"],
-                name="unique_report",
+                condition=models.Q(status="new"),
+                name="unique_open_report",
             ),
         ]
         permissions = [

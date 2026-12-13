@@ -43,9 +43,30 @@
             </label>
             {{ form.allow_comments.errors }}
         </div>
+        <fieldset class="form-group" style="border:2px solid var(--bd); padding:14px;">
+            <legend style="font-weight:800; padding:0 6px;">Приватность профиля</legend>
+            <p class="form-help" style="margin-top:0;">По умолчанию школа, город и раздел «о себе» скрыты от посторонних.</p>
+            <p style="margin:6px 0;">
+                <label class="checkbox-label">{{ form.show_school_city }} {{ form.show_school_city.label }}</label>
+            </p>
+            <p style="margin:6px 0;">
+                <label class="checkbox-label">{{ form.show_bio }} {{ form.show_bio.label }}</label>
+            </p>
+            <p style="margin:6px 0;">
+                <label class="checkbox-label">{{ form.show_portfolio }} {{ form.show_portfolio.label }}</label>
+            </p>
+            <p style="margin:6px 0 0;">
+                <label class="checkbox-label">{{ form.show_wall }} {{ form.show_wall.label }}</label>
+            </p>
+        </fieldset>
+        {% if form.non_field_errors %}
+            <div class="errorlist">{{ form.non_field_errors }}</div>
+        {% endif %}
         <div class="btn-group">
             <button type="submit" class="btn">Сохранить</button>
             <a href="{% url 'accounts:password_change' %}" class="btn-outline">Сменить пароль</a>
+            <a href="{% url 'accounts:data_export' %}" class="btn-outline">Скачать мои данные (JSON)</a>
+            <a href="{% url 'accounts:delete_account' %}" class="btn-ghost">Удалить аккаунт</a>
         </div>
     </form>
 </section>

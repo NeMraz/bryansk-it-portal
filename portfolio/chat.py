@@ -1,6 +1,6 @@
-import re
 from dataclasses import dataclass
 
+from core.validators import EMAIL_RE, PHONE_RE, has_personal_contacts  # noqa: F401
 from .models import ProjectMember, TeamRole
 
 
@@ -71,13 +71,3 @@ def get_access(project, user):
     if member is None:
         return NO_ACCESS
     return role_access(member.role or default_role(project))
-
-
-# Телефон: 10+ цифр подряд. Почта: что-то@что-то.что-то
-PHONE_RE = re.compile(r'(?:\+?\d[\s\-()]*){10,}')
-EMAIL_RE = re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+')
-
-
-def has_personal_contacts(text):
-    """True, если в тексте похоже на номер телефона или адрес почты."""
-    return bool(PHONE_RE.search(text) or EMAIL_RE.search(text))

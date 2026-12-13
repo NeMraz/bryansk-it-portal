@@ -1,6 +1,6 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="ru" data-theme="light"{% if request.path == "/" %} class="landing-boot"{% endif %}>
+<html lang="ru" data-theme="auto"{% if request.path == "/" %} class="landing-boot"{% endif %}>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -26,10 +26,13 @@
           var stored = localStorage.getItem("theme");
           var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
           document.documentElement.setAttribute("data-theme", stored || (prefersDark ? "dark" : "light"));
+          var warpPref = localStorage.getItem("it32:cosmic_warp");
+          var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          document.documentElement.setAttribute("data-warp", (reduced || warpPref === "off") ? "off" : "on");
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=30">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=40">
 </head>
 <body>
     <header class="site-header" id="site-header">
@@ -39,20 +42,23 @@
                 <span>IT·БРЯНСК</span>
             </a>
 
+            {% with rm=request.resolver_match %}
             <nav class="site-nav" id="site-nav" aria-label="Основное меню">
-                <a href="{% url 'home' %}"{% if request.path == "/" %} class="active" aria-current="page"{% endif %}>Главная</a>
-                <a href="{% url 'about' %}"{% if request.path == "/about/" %} class="active" aria-current="page"{% endif %}>О проекте</a>
-                <a href="{% url 'portfolio:list' %}"{% if "/projects/" in request.path %} class="active" aria-current="page"{% endif %}>Проекты</a>
-                <a href="{% url 'team_board:list' %}"{% if "/team/" in request.path %} class="active" aria-current="page"{% endif %}>Команды</a>
-                <a href="{% url 'events:list' %}"{% if "/events/" in request.path %} class="active" aria-current="page"{% endif %}>Афиша</a>
-                <a href="{% url 'search' %}"{% if request.path == "/search/" %} class="active" aria-current="page"{% endif %}>Поиск</a>
+                <a href="{% url 'home' %}"{% if rm and rm.url_name == "home" %} class="active" aria-current="page"{% endif %}>Главная</a>
+                <a href="{% url 'about' %}"{% if rm and rm.url_name == "about" %} class="active" aria-current="page"{% endif %}>О проекте</a>
+                <a href="{% url 'portfolio:list' %}"{% if rm and rm.app_name == "portfolio" and rm.url_name != "chat" and rm.url_name != "chats" %} class="active" aria-current="page"{% endif %}>Проекты</a>
+                <a href="{% url 'team_board:list' %}"{% if rm and rm.app_name == "team_board" %} class="active" aria-current="page"{% endif %}>Команды</a>
+                <a href="{% url 'events:list' %}"{% if rm and rm.app_name == "events" %} class="active" aria-current="page"{% endif %}>Афиша</a>
+                <a href="{% url 'search' %}"{% if rm and rm.url_name == "search" %} class="active" aria-current="page"{% endif %}>Поиск</a>
                 {% if user.is_authenticated and chat_enabled %}
-                    <a href="{% url 'portfolio:chats' %}"{% if "/chats/" in request.path or "/chat/" in request.path %} class="active" aria-current="page"{% endif %}>Чаты</a>
+                    <a href="{% url 'portfolio:chats' %}"{% if rm and rm.app_name == "portfolio" and rm.url_name == "chat" or rm and rm.app_name == "portfolio" and rm.url_name == "chats" %} class="active" aria-current="page"{% endif %}>Чаты</a>
                 {% endif %}
             </nav>
+            {% endwith %}
 
             <div class="nav-actions">
                 <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Переключить тему оформления">🌙 Тема</button>
+                <button class="warp-toggle" type="button" data-warp-toggle aria-pressed="true" title="Космический переход при переключении вкладок (можно отключить)" aria-label="Отключить космический переход вкладок">⚡ Варп</button>
                 {% if user.is_authenticated %}
                     <a href="{% url 'notifications' %}" class="nav-notif">
                         Уведомления{% if unread_count %} <span class="count">{{ unread_count }}</span>{% endif %}
@@ -111,14 +117,82 @@
 
     {% block hero %}{% endblock %}
 
-    <div class="site-body">
-        <main class="container">
+    {% with rm=request.resolver_match %}
+    <div class="site-body" id="site-body" data-sector="{% if rm and rm.url_name == 'home' %}home{% elif rm and rm.app_name == 'portfolio' and rm.url_name == 'chat' or rm and rm.app_name == 'portfolio' and rm.url_name == 'chats' %}chats{% elif rm and rm.app_name == 'portfolio' %}projects{% elif rm and rm.app_name == 'team_board' %}teams{% elif rm and rm.app_name == 'events' %}events{% elif rm and rm.url_name == 'schools' %}schools{% elif rm and rm.app_name == 'accounts' %}profile{% elif rm and rm.url_name == 'search' %}search{% elif rm and rm.url_name == 'notifications' %}notifications{% elif rm and rm.url_name == 'about' or rm and rm.url_name == 'privacy' %}about{% else %}portal{% endif %}">
+        <canvas class="edge-page-canvas" id="edge-page-canvas" aria-hidden="true"></canvas>
+        <div class="edge-space-layer" id="edge-space-layer" aria-hidden="true"></div>
+        <aside class="edge-rail-left" id="edge-rail-left" aria-hidden="true">
+            <span class="edge-rail-label">
+                {% if rm and rm.url_name == "home" %}IT·32 // 53.24°N · ГЛАВНАЯ
+                {% elif rm and rm.app_name == "portfolio" and rm.url_name == "chat" or rm and rm.app_name == "portfolio" and rm.url_name == "chats" %}IT·32 // 53.24°N · ЧАТЫ КОМАНД
+                {% elif rm and rm.app_name == "portfolio" %}IT·32 // 53.24°N · ПРОЕКТЫ
+                {% elif rm and rm.app_name == "team_board" %}IT·32 // 53.24°N · КОМАНДЫ
+                {% elif rm and rm.app_name == "events" %}IT·32 // 53.24°N · АФИША
+                {% elif rm and rm.url_name == "schools" %}IT·32 // 53.24°N · АТЛАС ШКОЛ
+                {% elif rm and rm.app_name == "accounts" %}IT·32 // 53.24°N · ПРОФИЛЬ
+                {% elif rm and rm.url_name == "search" %}IT·32 // 53.24°N · ПОИСК
+                {% elif rm and rm.url_name == "notifications" %}IT·32 // 53.24°N · УВЕДОМЛЕНИЯ
+                {% elif rm and rm.url_name == "about" %}IT·32 // 53.24°N · О ПРОЕКТЕ
+                {% elif rm and rm.url_name == "privacy" %}IT·32 // 53.24°N · ДАННЫЕ
+                {% else %}IT·32 // 53.24°N · БРЯНСК{% endif %}
+            </span>
+            <div class="edge-rail-track">
+                <span class="edge-rail-tick" style="top:0%"></span>
+                <span class="edge-rail-tick" style="top:25%"></span>
+                <span class="edge-rail-tick" style="top:50%"></span>
+                <span class="edge-rail-tick" style="top:75%"></span>
+                <span class="edge-rail-tick" style="top:100%"></span>
+                <span class="edge-rail-thumb" id="edge-scroll-thumb"></span>
+            </div>
+            <span class="edge-rail-coords">
+                {% if rm and rm.app_name == "portfolio" and rm.url_name == "chat" or rm and rm.app_name == "portfolio" and rm.url_name == "chats" %}SYNC · LINK
+                {% elif rm and rm.app_name == "portfolio" %}34.36°E · LAB
+                {% elif rm and rm.app_name == "team_board" %}CREW · RADAR
+                {% elif rm and rm.app_name == "events" %}ORBIT · LIVE
+                {% elif rm and rm.url_name == "schools" %}REG32 · MAP
+                {% elif rm and rm.app_name == "accounts" %}ID32 · PASS
+                {% elif rm and rm.url_name == "search" %}FTS5 · IDX
+                {% elif rm and rm.url_name == "notifications" %}PING · FEED
+                {% else %}34.36°E · IT32{% endif %}
+            </span>
+        </aside>
+
+        <nav class="edge-rail-right" id="edge-rail-right" aria-label="Быстрый орбитальный пульт">
+            <span class="edge-dock-sector" aria-hidden="true">
+                {% if rm and rm.url_name == "home" %}01
+                {% elif rm and rm.app_name == "portfolio" and rm.url_name == "chat" or rm and rm.app_name == "portfolio" and rm.url_name == "chats" %}CH
+                {% elif rm and rm.app_name == "portfolio" %}03
+                {% elif rm and rm.app_name == "team_board" %}04
+                {% elif rm and rm.app_name == "events" %}05
+                {% elif rm and rm.url_name == "schools" %}32
+                {% elif rm and rm.app_name == "accounts" %}ID
+                {% elif rm and rm.url_name == "search" %}FX
+                {% elif rm and rm.url_name == "notifications" %}AL
+                {% else %}02{% endif %}
+            </span>
+            <span class="edge-dock-pct" id="edge-scroll-pct" aria-hidden="true">0%</span>
+            <button type="button" class="edge-dock-btn" id="edge-scroll-top" title="Наверх" aria-label="Прокрутить вверх">↑</button>
+            <button type="button" class="edge-dock-btn edge-dock-theme" data-theme-toggle-compact aria-pressed="false" title="Переключить тему оформления" aria-label="Переключить тему оформления">🌙</button>
+            <button type="button" class="edge-dock-btn edge-dock-warp" data-warp-toggle-compact aria-pressed="true" title="Космический переход: Вкл (отключить)" aria-label="Отключить космический переход вкладок">⚡</button>
+            <a class="edge-dock-btn{% if rm and rm.url_name == 'search' %} is-active{% endif %}" href="{% url 'search' %}" title="Поиск по порталу" aria-label="Поиск">⌕</a>
+            <a class="edge-dock-btn{% if rm and rm.app_name == 'portfolio' and rm.url_name != 'chat' and rm.url_name != 'chats' %} is-active{% endif %}" href="{% url 'portfolio:list' %}" title="Проекты" aria-label="Проекты">◈</a>
+            <a class="edge-dock-btn{% if rm and rm.app_name == 'team_board' %} is-active{% endif %}" href="{% url 'team_board:list' %}" title="Команды" aria-label="Команды">◎</a>
+            <a class="edge-dock-btn{% if rm and rm.app_name == 'events' %} is-active{% endif %}" href="{% url 'events:list' %}" title="Афиша" aria-label="Афиша">✦</a>
+            {% if user.is_authenticated %}
+                <a class="edge-dock-btn{% if rm and rm.app_name == 'accounts' %} is-active{% endif %}" href="{% url 'accounts:profile' user.id %}" title="Мой профиль ({{ user.username }})" aria-label="Мой профиль">◐</a>
+            {% else %}
+                <a class="edge-dock-btn{% if rm and rm.app_name == 'accounts' %} is-active{% endif %}" href="{% url 'accounts:login' %}" title="Войти в профиль" aria-label="Войти">→</a>
+            {% endif %}
+        </nav>
+
+        <main class="container" id="site-main">
             {% include "includes/messages.html" %}
             <section class="content">
                 {% block content %}{% endblock %}
             </section>
         </main>
     </div>
+    {% endwith %}
 
     <footer class="site-footer">
         <div class="container footer-inner">
@@ -139,10 +213,11 @@
     </footer>
 
     <!-- Мобильная нижняя навигация и радиальное меню (в стиле ngc6543.ru) -->
+    {% with rm=request.resolver_match %}
     <nav class="mobile-bottom-nav" aria-label="Быстрая мобильная навигация">
-        <a href="{% url 'portfolio:list' %}" class="mbn-tab{% if '/projects/' in request.path %} active{% endif %}">Проекты</a>
-        <a href="{% url 'team_board:list' %}" class="mbn-tab{% if '/team/' in request.path %} active{% endif %}">Команды</a>
-        <a href="{% url 'events:list' %}" class="mbn-tab{% if '/events/' in request.path %} active{% endif %}">Афиша</a>
+        <a href="{% url 'portfolio:list' %}" class="mbn-tab{% if rm and rm.app_name == 'portfolio' and rm.url_name != 'chat' and rm.url_name != 'chats' %} active{% endif %}">Проекты</a>
+        <a href="{% url 'team_board:list' %}" class="mbn-tab{% if rm and rm.app_name == 'team_board' %} active{% endif %}">Команды</a>
+        <a href="{% url 'events:list' %}" class="mbn-tab{% if rm and rm.app_name == 'events' %} active{% endif %}">Афиша</a>
         <button type="button" class="mbn-burger" id="mbn-burger" aria-expanded="false" aria-controls="mbn-overlay" aria-label="Открыть меню">
             <span></span><span></span><span></span>
         </button>
@@ -150,17 +225,17 @@
 
     <div class="mbn-overlay" id="mbn-overlay" hidden>
         <div class="mbn-overlay-links">
-            <a href="{% url 'home' %}" class="mbn-link{% if request.path == '/' %} active{% endif %}">Главная</a>
-            <a href="{% url 'schools' %}" class="mbn-link{% if request.path == '/schools/' %} active{% endif %}">Атлас школ</a>
-            <a href="{% url 'about' %}" class="mbn-link{% if request.path == '/about/' %} active{% endif %}">О проекте</a>
-            <a href="{% url 'search' %}" class="mbn-link{% if request.path == '/search/' %} active{% endif %}">Поиск</a>
+            <a href="{% url 'home' %}" class="mbn-link{% if rm and rm.url_name == 'home' %} active{% endif %}">Главная</a>
+            <a href="{% url 'schools' %}" class="mbn-link{% if rm and rm.url_name == 'schools' %} active{% endif %}">Атлас школ</a>
+            <a href="{% url 'about' %}" class="mbn-link{% if rm and rm.url_name == 'about' %} active{% endif %}">О проекте</a>
+            <a href="{% url 'search' %}" class="mbn-link{% if rm and rm.url_name == 'search' %} active{% endif %}">Поиск</a>
             {% if user.is_authenticated %}
                 <a href="{% url 'notifications' %}" class="mbn-link">Уведомления{% if unread_count %} ({{ unread_count }}){% endif %}</a>
                 <a href="{% url 'accounts:profile' user.id %}" class="mbn-link">{{ user.username }}</a>
                 <a href="{% url 'accounts:password_change' %}" class="mbn-link">Сменить пароль</a>
                 <a href="{% url 'portfolio:my' %}" class="mbn-link">Мои проекты</a>
                 {% if chat_enabled %}
-                    <a href="{% url 'portfolio:chats' %}" class="mbn-link{% if '/chats/' in request.path or '/chat/' in request.path %} active{% endif %}">Чаты команд</a>
+                    <a href="{% url 'portfolio:chats' %}" class="mbn-link{% if rm and rm.app_name == 'portfolio' and rm.url_name == 'chat' or rm and rm.app_name == 'portfolio' and rm.url_name == 'chats' %} active{% endif %}">Чаты команд</a>
                 {% endif %}
                 <a href="{% url 'team_board:my' %}" class="mbn-link">Мои объявления</a>
                 <a href="{% url 'portfolio:favorites' %}" class="mbn-link">Избранное</a>
@@ -172,10 +247,15 @@
                 <a href="{% url 'accounts:login' %}" class="mbn-link">Войти</a>
                 <a href="{% url 'accounts:register' %}" class="mbn-link">Регистрация</a>
             {% endif %}
+            <button type="button" class="mbn-link" data-warp-toggle aria-pressed="true">⚡ Космический переход: Вкл</button>
         </div>
     </div>
+    {% endwith %}
 
-    <script src="{% static 'js/script.js' %}?v=21" defer></script>
+    <div class="cosmic-warp-veil" id="cosmic-warp-veil" aria-hidden="true" hidden></div>
+
+    <script src="{% static 'js/script.js' %}?v=23" defer></script>
+    <script src="{% static 'js/visual-fx.js' %}?v=8" defer></script>
     <script src="{% static 'js/markdown-ui.js' %}?v=1" defer></script>
     {% block extra_js %}{% endblock %}
 </body>

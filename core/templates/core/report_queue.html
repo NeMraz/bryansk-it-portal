@@ -4,7 +4,7 @@
 
 {% block content %}
   <h1>Жалобы</h1>
-  <p>Новых жалоб: {{ items|length }}</p>
+  <p>Новых жалоб: {{ page_obj.paginator.count }}</p>
 
   {% for item in items %}
     <div class="card">
@@ -59,4 +59,6 @@
   {% empty %}
     <p>Новых жалоб нет.</p>
   {% endfor %}
+
+  {% include "includes/pagination.html" with filter_query="" %}
 {% endblock %}

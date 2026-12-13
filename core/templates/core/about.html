@@ -1,21 +1,207 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}О проекте · IT-Брянск{% endblock %}
 
 {% block content %}
-<section class="page-header">
-    <h1>О проекте</h1>
+<section class="about-hero-banner">
+    <div class="about-hero-grid-bg" aria-hidden="true"></div>
+    <div class="about-hero-main">
+        <div class="about-kicker-row">
+            <span class="about-kicker">DOSSIER // IT-БРЯНСК · REGION 32</span>
+            <span class="about-beacon-pill"><i class="about-beacon-dot" aria-hidden="true"></i> ORBITAL ONLINE</span>
+        </div>
+        <h1 class="about-title">
+            Космическая база <span class="about-accent">школьных IT-проектов</span> Брянской области
+        </h1>
+        <p class="about-lead">
+            Платформа объединяет школьников, разработчиков, дизайнеров и наставников региона:
+            от первой идеи и поиска команды до канбан-доски, защиты проекта и хакатонов.
+        </p>
+        <div class="about-hero-actions">
+            <a href="{% url 'portfolio:list' %}" class="btn">Смотреть проекты</a>
+            <a href="{% url 'team_board:list' %}" class="about-btn-dark">Найти команду</a>
+            <button type="button" class="about-btn-dark" id="about-ping-btn">📡 Послать сигнал</button>
+            <button type="button" class="about-btn-dark" id="about-dino-btn">🦖 Космо-динозавр</button>
+        </div>
+        <p class="about-ping-readout" id="about-ping-readout" role="status" aria-live="polite">
+            STATUS // Сектор готов к работе · нажмите «Послать сигнал» или переключите терминал справа
+        </p>
+    </div>
+
+    <aside class="about-terminal-card" aria-label="Интерактивный терминал миссии">
+        <div class="about-terminal-top">
+            <div class="about-terminal-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+            </div>
+            <span class="about-terminal-title">MISSION_CORE.SH</span>
+            <button type="button" class="about-radar-toggle" id="about-radar-toggle">⏸ Радар</button>
+        </div>
+
+        <div class="about-radar-stage">
+            <div class="about-radar" id="about-radar" aria-hidden="true">
+                <span class="about-radar-ring r1"></span>
+                <span class="about-radar-ring r2"></span>
+                <span class="about-radar-sweep"></span>
+                <span class="about-radar-blip b1"></span>
+                <span class="about-radar-blip b2"></span>
+                <span class="about-radar-blip b3"></span>
+            </div>
+            <div class="about-terminal-screen">
+                <div class="about-term-tabs" role="tablist" aria-label="Разделы терминала">
+                    <button type="button" class="about-term-tab is-on" data-term-key="mission" role="tab" aria-selected="true">MISSION</button>
+                    <button type="button" class="about-term-tab" data-term-key="tools" role="tab" aria-selected="false">TOOLS</button>
+                    <button type="button" class="about-term-tab" data-term-key="safety" role="tab" aria-selected="false">SAFETY</button>
+                    <button type="button" class="about-term-tab" data-term-key="crew" role="tab" aria-selected="false">CREW</button>
+                </div>
+                <pre class="about-term-log" id="about-term-log">&gt; INIT IT-BRYANSK // 53.2435°N 34.3634°E
+&gt; Цель: портфолио, команды и события для школьников.
+&gt; Статус: модерация + безопасный профиль (152-ФЗ).</pre>
+            </div>
+        </div>
+    </aside>
 </section>
 
-<section class="info-block card">
-    <p>
-        Этот проект создан для школьников Брянской области, чтобы они могли делиться
-        результатами своих проектов, находить единомышленников и узнавать о новых
-        возможностях для обучения и участия в конкурсах.
-    </p>
-    <p>
-        Платформа помогает объединить талантливых ребят, наставников, участников
-        образовательных событий и тех, кто хочет развиваться в IT-направлениях.
-    </p>
+<section class="about-stats-strip" aria-label="Живая статистика платформы">
+    <div class="about-stat-box" data-about-reveal>
+        <span class="about-stat-code">MOD // 01</span>
+        <strong class="about-stat-num" data-count-to="{{ stats.projects }}">{{ stats.projects }}</strong>
+        <span class="about-stat-label">одобренных проектов</span>
+    </div>
+    <div class="about-stat-box" data-about-reveal>
+        <span class="about-stat-code">MOD // 02</span>
+        <strong class="about-stat-num" data-count-to="{{ stats.users }}">{{ stats.users }}</strong>
+        <span class="about-stat-label">участников на орбите</span>
+    </div>
+    <div class="about-stat-box" data-about-reveal>
+        <span class="about-stat-code">MOD // 03</span>
+        <strong class="about-stat-num" data-count-to="{{ stats.teams }}">{{ stats.teams }}</strong>
+        <span class="about-stat-label">открытых наборов</span>
+    </div>
+    <div class="about-stat-box" data-about-reveal>
+        <span class="about-stat-code">MOD // 04</span>
+        <strong class="about-stat-num" data-count-to="{{ stats.skills }}">{{ stats.skills }}</strong>
+        <span class="about-stat-label">навыков в каталоге</span>
+    </div>
+    <div class="about-stat-box" data-about-reveal>
+        <span class="about-stat-code">MOD // 05</span>
+        <strong class="about-stat-num" data-count-to="{{ stats.events }}">{{ stats.events }}</strong>
+        <span class="about-stat-label">опубликованных событий</span>
+    </div>
 </section>
+
+<section class="about-section">
+    <div class="section-head">
+        <div>
+            <span class="section-head-kicker">АРСЕНАЛ // ЧТО ЕСТЬ ВНУТРИ</span>
+            <h2>Шесть модулей платформы</h2>
+        </div>
+    </div>
+
+    <div class="about-bento-grid">
+        <article class="about-bento-card" data-about-reveal data-tilt-card>
+            <div class="about-bento-ico">◈</div>
+            <h3>Портфолио и Devlog</h3>
+            <p>Выкладывайте проекты от идеи до релиза, ведите дневник разработки и прикрепляйте рабочие прототипы и репозитории.</p>
+            <a href="{% url 'portfolio:list' %}" class="about-bento-link">Открыть проекты →</a>
+        </article>
+
+        <article class="about-bento-card" data-about-reveal data-tilt-card>
+            <div class="about-bento-ico">◎</div>
+            <h3>Поиск команды по навыкам</h3>
+            <p>Звёздная система объявлений подбирает роли по вашему профилю, а заявки и отклики соединяют участников за пару кликов.</p>
+            <a href="{% url 'team_board:list' %}" class="about-bento-link">Перейти к командам →</a>
+        </article>
+
+        <article class="about-bento-card" data-about-reveal data-tilt-card>
+            <div class="about-bento-ico">▦</div>
+            <h3>Канбан, чат и роли</h3>
+            <p>После публикации проекта команде открываются общий чат, гибкая система ролей и канбан-доска с переносом задач прямо в devlog.</p>
+            <a href="{% url 'home' %}" class="about-bento-link">Как это работает →</a>
+        </article>
+
+        <article class="about-bento-card" data-about-reveal data-tilt-card>
+            <div class="about-bento-ico">✦</div>
+            <h3>Афиша Брянской области</h3>
+            <p>Хакатоны, мастер-классы, олимпиады и конкурсы региона с отметкой участия и привязкой будущих команд прямо к событию.</p>
+            <a href="{% url 'events:list' %}" class="about-bento-link">Смотреть афишу →</a>
+        </article>
+
+        <article class="about-bento-card" data-about-reveal data-tilt-card>
+            <div class="about-bento-ico">⌖</div>
+            <h3>Атлас школ и наставники</h3>
+            <p>Открытая карта активности школ Брянщины без лишних личных данных: видны проекты, участники и отзывы наставников.</p>
+            <a href="{% url 'schools' %}" class="about-bento-link">Открыть атлас →</a>
+        </article>
+
+        <article class="about-bento-card" data-about-reveal data-tilt-card>
+            <div class="about-bento-ico">⛨</div>
+            <h3>Безопасная среда 152-ФЗ</h3>
+            <p>Премодерация публикаций, автоматический фильтр личных телефонов и email, подтверждение родителя и экспорт своих данных.</p>
+            <a href="{% url 'privacy' %}" class="about-bento-link">Политика данных →</a>
+        </article>
+    </div>
+</section>
+
+<section class="about-section about-orbit-flow" data-about-reveal>
+    <div class="section-head">
+        <div>
+            <span class="section-head-kicker">ТРАЕКТОРИЯ // 4 ОРБИТЫ</span>
+            <h2>Как школьный проект взлетает здесь</h2>
+        </div>
+    </div>
+
+    <div class="about-flow-shell">
+        <div class="about-flow-track" aria-hidden="true">
+            <span class="about-flow-bar" id="about-flow-bar"></span>
+        </div>
+        <div class="about-flow-tabs" role="tablist" aria-label="Этапы развития проекта">
+            <button type="button" class="about-flow-btn is-on" data-flow-step="0" role="tab" aria-selected="true">
+                <span>01</span>
+                <b>Сигнал</b>
+            </button>
+            <button type="button" class="about-flow-btn" data-flow-step="1" role="tab" aria-selected="false">
+                <span>02</span>
+                <b>Экипаж</b>
+            </button>
+            <button type="button" class="about-flow-btn" data-flow-step="2" role="tab" aria-selected="false">
+                <span>03</span>
+                <b>Сборка</b>
+            </button>
+            <button type="button" class="about-flow-btn" data-flow-step="3" role="tab" aria-selected="false">
+                <span>04</span>
+                <b>Защита</b>
+            </button>
+        </div>
+
+        <div class="about-flow-stage" id="about-flow-stage">
+            <span class="about-flow-badge" id="about-flow-badge">STAGE 01 // СТАРТ</span>
+            <h3 id="about-flow-title">Создай профиль и отметь свои навыки</h3>
+            <p id="about-flow-desc">
+                Выбери языки и инструменты в профиле — система сразу построит персональный радар компетенций и сгенерирует голографический Кибер-Пропуск IT-32.
+            </p>
+        </div>
+    </div>
+</section>
+
+<section class="about-cta-band" data-about-reveal>
+    <div>
+        <span class="about-kicker">LAUNCH PAD // БРЯНСК-32</span>
+        <h2>Готов собрать свой экипаж?</h2>
+        <p>Присоединяйся к проектам школьников области или опубликуй свою первую разработку.</p>
+    </div>
+    <div class="about-hero-actions">
+        {% if user.is_authenticated %}
+            <a href="{% url 'portfolio:create' %}" class="btn">+ Опубликовать проект</a>
+            <a href="{% url 'accounts:profile' user.id %}" class="about-btn-dark">Мой профиль</a>
+        {% else %}
+            <a href="{% url 'accounts:register' %}" class="btn">Создать аккаунт</a>
+            <a href="{% url 'accounts:login' %}" class="about-btn-dark">Войти</a>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+  <script src="{% static 'js/about-fx.js' %}?v=1" defer></script>
 {% endblock %}

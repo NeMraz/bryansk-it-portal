@@ -19,12 +19,26 @@ class Profile(models.Model):
     school = models.CharField("Школа или центр", max_length=200, blank=True)
     city = models.CharField("Город", max_length=100, blank=True)
     interests = models.CharField("Интересы", max_length=200, blank=True)
-    about = models.TextField("О себе", blank=True)
+    about = models.TextField("О себе", max_length=2000, blank=True)
     must_change_password = models.BooleanField(
         "Нужно сменить пароль",
         default=False,
     )
     allow_comments = models.BooleanField('Разрешить комментарии в моём профиле', default=True)
+    show_school_city = models.BooleanField('Показывать школу и город участникам', default=False)
+    show_bio = models.BooleanField('Показывать интересы и «о себе»', default=False)
+    show_portfolio = models.BooleanField('Показывать мини-портфолио', default=True)
+    show_wall = models.BooleanField('Показывать стену комментариев', default=True)
+    birth_year = models.PositiveSmallIntegerField(
+        'Год рождения',
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1920), MaxValueValidator(2100)],
+    )
+    guardian_consent = models.BooleanField(
+        'Согласие родителя / законного представителя',
+        default=False,
+    )
     avatar = models.ImageField(
         "Аватар",
         upload_to="avatars/",

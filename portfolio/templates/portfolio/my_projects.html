@@ -34,7 +34,9 @@
 
       <div class="btn-group">
         {% if project.status == "approved" %}
-          <a href="{% url 'portfolio:chat' project.pk %}" class="btn btn-sm">💬 Чат команды</a>
+          {% if chat_enabled %}
+            <a href="{% url 'portfolio:chat' project.pk %}" class="btn btn-sm">💬 Чат команды</a>
+          {% endif %}
           <a href="{% url 'portfolio:board' project.pk %}" class="btn-outline btn-sm">📋 Канбан</a>
           <a href="{% url 'portfolio:team' project.pk %}" class="btn-outline btn-sm">Команда</a>
         {% endif %}
@@ -45,4 +47,6 @@
   {% empty %}
     <p>У вас пока нет проектов.</p>
   {% endfor %}
+
+  {% include "includes/pagination.html" with filter_query="" %}
 {% endblock %}

@@ -13,6 +13,18 @@
             {{ form.username.errors }}
         </div>
         <div class="form-group">
+            {{ form.email.label_tag }}
+            {{ form.email }}
+            {% if form.email.help_text %}<p class="form-help">{{ form.email.help_text }}</p>{% endif %}
+            {{ form.email.errors }}
+        </div>
+        <div class="form-group">
+            {{ form.birth_year.label_tag }}
+            {{ form.birth_year }}
+            {% if form.birth_year.help_text %}<p class="form-help">{{ form.birth_year.help_text }}</p>{% endif %}
+            {{ form.birth_year.errors }}
+        </div>
+        <div class="form-group">
             {{ form.password1.label_tag }}
             {{ form.password1 }}
             {{ form.password1.errors }}
@@ -23,7 +35,14 @@
             {{ form.password2.errors }}
         </div>
         <div class="form-group">
-            <label style="display:inline-flex; align-items:center; gap:6px; font-weight:600;">
+            <label class="checkbox-label">
+                {{ form.guardian_consent }}
+                {{ form.guardian_consent.label }}
+            </label>
+            {{ form.guardian_consent.errors }}
+        </div>
+        <div class="form-group">
+            <label class="checkbox-label">
                 {{ form.agree }}
                 {{ form.agree.label }}
             </label>

@@ -1,12 +1,15 @@
 from django import forms
 
 from core.images import optimize_uploaded_image
+from core.validators import NoContactsFormMixin
 
 from .models import Comment, MentorReview, Project, ProjectUpdate
 
 
-class ProjectForm(forms.ModelForm):
+class ProjectForm(NoContactsFormMixin, forms.ModelForm):
     """Форма создания и редактирования проекта."""
+
+    no_contact_fields = ("title", "description")
 
     class Meta:
         model = Project
@@ -36,8 +39,10 @@ class ProjectForm(forms.ModelForm):
         return optimize_uploaded_image(self.cleaned_data.get("image"), max_size=(1280, 1280))
 
 
-class MentorReviewForm(forms.ModelForm):
+class MentorReviewForm(NoContactsFormMixin, forms.ModelForm):
     """Форма экспертной рецензии наставника на проект."""
+
+    no_contact_fields = ("summary", "strengths", "recommendations")
 
     class Meta:
         model = MentorReview
@@ -49,8 +54,10 @@ class MentorReviewForm(forms.ModelForm):
         }
 
 
-class CommentForm(forms.ModelForm):
+class CommentForm(NoContactsFormMixin, forms.ModelForm):
     """Форма добавления комментария."""
+
+    no_contact_fields = ("text",)
 
     class Meta:
         model = Comment
@@ -64,13 +71,16 @@ class ModerationForm(forms.Form):
 
     comment = forms.CharField(
         label="Комментарий для автора",
-        widget=forms.Textarea(attrs={"rows": 4}),
+        max_length=1000,
+        widget=forms.Textarea(attrs={"rows": 4, "maxlength": "1000"}),
         required=False,
     )
 
 
-class ProjectUpdateForm(forms.ModelForm):
+class ProjectUpdateForm(NoContactsFormMixin, forms.ModelForm):
     """Форма добавления чекпоинта в дневник разработки проекта."""
+
+    no_contact_fields = ("title", "body")
 
     class Meta:
         model = ProjectUpdate
@@ -85,8 +95,10 @@ class ProjectUpdateForm(forms.ModelForm):
         return optimize_uploaded_image(self.cleaned_data.get("image"), max_size=(1280, 1280))
 
 
-class MentorReviewForm(forms.ModelForm):
+class MentorReviewForm(NoContactsFormMixin, forms.ModelForm):
     """Форма экспертной рецензии наставника на проект."""
+
+    no_contact_fields = ("summary", "strengths", "recommendations")
 
     class Meta:
         model = MentorReview

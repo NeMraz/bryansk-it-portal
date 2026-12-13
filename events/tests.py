@@ -275,3 +275,31 @@ class EventAttendanceAndTeamsTests(TestCase):
         star = next(s for s in payload["stars"] if s["id"] == ev.pk)
         self.assertTrue(star["ring"])
         self.assertEqual(star["orbit"], Event.Type.COMPETITION)
+
+    def test_months_dropdown_respects_selected_event_type(self):
+        now = timezone.localtime()
+        workshop_dt = (now + timedelta(days=5)).replace(hour=15, minute=0, second=0, microsecond=0)
+        comp_dt = (now + timedelta(days=65)).replace(hour=15, minute=0, second=0, microsecond=0)
+        Event.objects.create(
+            title="Воркшоп ближайший",
+            event_type=Event.Type.WORKSHOP,
+            starts_at=workshop_dt,
+            place="Брянск",
+            description="Воркшоп",
+            is_published=True,
+        )
+        Event.objects.create(
+            title="Соревнование позже",
+            event_type=Event.Type.COMPETITION,
+            starts_at=comp_dt,
+            place="Брянск",
+            description="Турнир",
+            is_published=True,
+        )
+
+        resp = self.client.get(reverse("events:list"), {"type": Event.Type.COMPETITION})
+        self.assertEqual(resp.status_code, 200)
+        month_ym = [(m.year, m.month) for m in resp.context["months"]]
+        self.assertIn((comp_dt.year, comp_dt.month), month_ym)
+        if (workshop_dt.year, workshop_dt.month) != (comp_dt.year, comp_dt.month):
+            self.assertNotIn((workshop_dt.year, workshop_dt.month), month_ym)

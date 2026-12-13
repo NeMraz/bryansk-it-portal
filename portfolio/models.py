@@ -34,7 +34,7 @@ class Project(models.Model):
         REJECTED = "rejected", "Отклонён"
 
     title = models.CharField("Название", max_length=200)
-    description = models.TextField("Описание")
+    description = models.TextField("Описание", max_length=5000)
     github_url = models.URLField("Ссылка на GitHub", blank=True)
     demo_url = models.URLField("Ссылка на демо или видео", blank=True)
     image = models.ImageField(

@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST
 
 from accounts.models import Skill
 from core.decorators import moderator_required
+from core.models import AuditLog
 from core.notifications import notify
 from core.roles import MODERATE
 from core.throttle import too_many
@@ -180,7 +181,7 @@ def post_list(request):
     )
 
     posts = (
-        TeamPost.objects.filter(status=TeamPost.Status.APPROVED)
+        TeamPost.objects.filter(TeamPost.visible_q())
         .select_related("author", "event", "project")
         .prefetch_related("skills")
         .annotate(responses_count=Count("responses", distinct=True))
@@ -202,13 +203,13 @@ def post_list(request):
     page_obj = paginator.get_page(request.GET.get("page"))
     events = (
         Event.objects.filter(
+            TeamPost.visible_q("team_posts__"),
             is_published=True,
-            team_posts__status=TeamPost.Status.APPROVED,
         )
         .distinct()
         .order_by("starts_at")
     )
-    skills = Skill.objects.filter(team_posts__status=TeamPost.Status.APPROVED).distinct()
+    skills = Skill.objects.filter(TeamPost.visible_q("team_posts__")).distinct()
     params = {}
     if show_closed:
         params["closed"] = "1"
@@ -237,11 +238,12 @@ def post_list(request):
 
 
 def post_detail(request, pk):
-    """Неопубликованное объявление доступно только автору и модераторам."""
-    post = get_object_or_404(TeamPost, pk=pk)
+    """Неопубликованное или привязанное к скрытому проекту объявление видно автору и модераторам."""
+    post = get_object_or_404(TeamPost.objects.select_related("author", "project", "event"), pk=pk)
     is_owner = request.user == post.author
     is_moderator = request.user.has_perm(MODERATE)
-    if post.status != TeamPost.Status.APPROVED and not (is_owner or is_moderator):
+    project_blocked = post.is_project_blocked
+    if (post.status != TeamPost.Status.APPROVED or project_blocked) and not (is_owner or is_moderator):
         raise Http404
 
     can_see_responses = is_owner or is_moderator
@@ -255,6 +257,7 @@ def post_detail(request, pk):
         {
             "post": post,
             "is_owner": is_owner,
+            "project_blocked": project_blocked,
             "can_see_responses": can_see_responses,
             "responses": (
                 post.responses.select_related("author") if can_see_responses else None
@@ -374,11 +377,10 @@ def post_delete(request, pk):
 @login_required
 @require_POST
 def response_create(request, pk):
-    """Создать один отклик на открытое опубликованное объявление."""
+    """Создать один отклик на открытое опубликованное объявление без скрытого проекта."""
     post = get_object_or_404(
-        TeamPost,
+        TeamPost.objects.filter(TeamPost.visible_q()),
         pk=pk,
-        status=TeamPost.Status.APPROVED,
     )
     if post.author == request.user:
         messages.error(request, "Нельзя откликнуться на своё объявление.")
@@ -417,26 +419,37 @@ def response_create(request, pk):
             else:
                 messages.error(request, "Вы уже откликались на это объявление.")
         else:
-            messages.error(request, "Напишите сообщение (не длиннее 500 символов).")
+            first_err = next(
+                iter(form.errors.get("message", [])),
+                "Напишите сообщение (не длиннее 500 символов).",
+            )
+            messages.error(request, first_err)
     return redirect(post)
 
 
 @moderator_required
 def moderation_queue(request):
     """Очередь объявлений на модерацию, старые объявления первыми."""
-    posts = (
+    qs = (
         TeamPost.objects.filter(status=TeamPost.Status.PENDING)
         .select_related("author")
         .order_by("created_at")
     )
-    return render(request, "team_board/moderation_queue.html", {"posts": posts})
+    page_obj = Paginator(qs, 20).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "team_board/moderation_queue.html",
+        {"posts": page_obj.object_list, "page_obj": page_obj},
+    )
 
 
 @moderator_required
 def moderate_post(request, pk):
     """Опубликовать объявление или отклонить с причиной."""
     post = get_object_or_404(TeamPost, pk=pk)
-    form = ModerationForm(request.POST or None)
+    if post.author == request.user:
+        raise PermissionDenied
+    form = ModerationForm(request.POST or None, initial={"comment": post.moderator_comment})
 
     if request.method == "POST" and form.is_valid():
         action = request.POST.get("action")
@@ -460,6 +473,11 @@ def moderate_post(request, pk):
         post.moderator_comment = comment
         post.moderated_at = timezone.now()
         post.save()
+        AuditLog.objects.create(
+            actor=request.user,
+            action=f"team_post_{post.status}",
+            target=post.title[:100],
+        )
         if post.status == TeamPost.Status.APPROVED:
             notify(
                 post.author,

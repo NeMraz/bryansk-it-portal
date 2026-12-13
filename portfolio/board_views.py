@@ -7,6 +7,7 @@ from django.views.decorators.http import require_POST
 
 from core.notifications import notify
 from core.roles import MODERATE
+from core.validators import has_personal_contacts
 
 from .models import BoardTask, Project, ProjectMember, ProjectUpdate
 from .team import is_team_member
@@ -81,6 +82,8 @@ def project_board(request, pk):
 
         if not title:
             messages.error(request, "Укажите название задачи.")
+        elif has_personal_contacts(title) or has_personal_contacts(details):
+            messages.error(request, "Не указывайте в задаче номер телефона или адрес почты.")
         else:
             task = BoardTask.objects.create(
                 project=project,

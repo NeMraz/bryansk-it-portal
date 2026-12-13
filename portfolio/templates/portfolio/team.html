@@ -3,10 +3,18 @@
 {% block content %}
   <h1>Команда проекта «{{ project.title }}»</h1>
   <p class="meta">В команде: {{ accepted|length }} из {{ max_team }} · свободных мест: {{ free_slots }}</p>
-    <p>
-      <a class="btn" href="{% url 'portfolio:chat' project.pk %}">Чат команды</a>
+  {% if project.status == 'approved' %}
+    <p class="btn-group">
+      {% if chat_enabled %}
+        <a class="btn" href="{% url 'portfolio:chat' project.pk %}">Чат команды</a>
+      {% endif %}
       <a class="btn btn-outline" href="{% url 'portfolio:roles' project.pk %}">Роли и разрешения</a>
     </p>
+  {% else %}
+    <p class="status-chip status-chip-{{ project.status }}">
+      Проект в статусе «{{ project.get_status_display }}». Чат команды, управление ролями и приём заявок откроются после публикации.
+    </p>
+  {% endif %}
 
   <h2>Заявки на вступление ({{ applications|length }})</h2>
   {% for item in applications %}
@@ -20,12 +28,19 @@
       <p><b>Навыки</b></p>
       {% include 'accounts/_skills.html' with skills=item.user.skills.all %}
 
-      <form method="post" action="{% url 'portfolio:team_application' project.pk item.user.id %}">
-        {% csrf_token %}
-        <button type="submit" name="action" value="accept">Принять</button>
-        <button type="submit" name="action" value="reject" class="btn-outline">Отклонить</button>
-        <a href="{% url 'core:report' 'team_application' item.pk %}">Пожаловаться</a>
-      </form>
+      {% if project.status == 'approved' %}
+        <form method="post" action="{% url 'portfolio:team_application' project.pk item.user.id %}">
+          {% csrf_token %}
+          <button type="submit" name="action" value="accept">Принять</button>
+          <button type="submit" name="action" value="reject" class="btn-outline">Отклонить</button>
+          <a href="{% url 'core:report' 'team_application' item.pk %}">Пожаловаться</a>
+        </form>
+      {% else %}
+        <p class="meta">
+          Принять или отклонить заявку можно после публикации проекта.
+          <a href="{% url 'core:report' 'team_application' item.pk %}">Пожаловаться</a>
+        </p>
+      {% endif %}
     </div>
   {% empty %}
     <p class="meta">Новых заявок нет.</p>
