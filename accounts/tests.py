@@ -701,7 +701,11 @@ class MiniPortfolioTests(TestCase):
         self.assertFalse(PortfolioItem.objects.filter(pk=mine.pk).exists())
 
     def test_items_are_public_with_safe_external_links(self):
-        """Записи видны всем, внешние ссылки открываются безопасно"""
+        """Записи видны всем при наличии согласия на распространение, ссылки безопасны"""
+        Profile.objects.update_or_create(
+            user=self.user,
+            defaults={"show_portfolio": True, "distribution_consent_at": timezone.now()},
+        )
         PortfolioItem.objects.create(
             user=self.user, title='Диплом хакатона', year=2026, url='https://example.com/d'
         )
@@ -714,6 +718,10 @@ class MiniPortfolioTests(TestCase):
 class WallTests(TestCase):
     def setUp(self):
         self.owner = make_user('owner')
+        Profile.objects.update_or_create(
+            user=self.owner,
+            defaults={"show_wall": True, "distribution_consent_at": timezone.now()},
+        )
         self.guest = make_user('guest')
         self.moderator = make_user('mod', role='moderator')
         self.create_url = reverse('accounts:wall_create', args=[self.owner.pk])
@@ -828,7 +836,12 @@ class ProfileInteractiveMenuTests(TestCase):
         owner = make_user("radar_owner")
         Profile.objects.update_or_create(
             user=owner,
-            defaults={"school": "Лицей №1", "city": "Брянск", "show_school_city": True},
+            defaults={
+                "school": "Лицей №1",
+                "city": "Брянск",
+                "show_school_city": True,
+                "distribution_consent_at": timezone.now(),
+            },
         )
         py, _ = Skill.objects.get_or_create(name="Python", defaults={"category": Skill.Category.LANGUAGE})
         dj, _ = Skill.objects.get_or_create(name="Django", defaults={"category": Skill.Category.TECH})
@@ -1115,7 +1128,7 @@ class AccountPrivacySafetyTests(TestCase):
         self.assertEqual(ok_login.status_code, 302)
         self.assertEqual(int(self.client.session["_auth_user_id"]), target.pk)
 
-        # Лимит по аккаунту с разных IP (12 попыток)
+        # Распределённые попытки с разных IP требуют CAPTCHA и шлют уведомление, но не вызывают DoS жертвы
         self.client.logout()
         acct_target = make_user("rotating_ip_target")
         with override_settings(TRUSTED_PROXY_IPS=["127.0.0.1"]):
@@ -1125,14 +1138,33 @@ class AccountPrivacySafetyTests(TestCase):
                     {"username": "rotating_ip_target", "password": "wrong"},
                     HTTP_X_FORWARDED_FOR=f"198.51.100.{10 + i}",
                 )
-            acct_locked = self.client.post(
+            # Без CAPTCHA вход отклонён (200), даже если пароль верный
+            blocked_need_cap = self.client.post(
                 login_url,
                 {"username": "rotating_ip_target", "password": PASSWORD},
                 HTTP_X_FORWARDED_FOR="198.51.100.99",
             )
-            self.assertEqual(acct_locked.status_code, 429)
+            self.assertEqual(blocked_need_cap.status_code, 200)
+            self.assertIn("captcha_question", blocked_need_cap.context)
+            # Владелец со своего IP и верной CAPTCHA входит без 429 DoS-блокировки
+            a2, b2 = self.client.session["_login_captcha_q"].split("+")
+            ok_victim = self.client.post(
+                login_url,
+                {
+                    "username": "rotating_ip_target",
+                    "password": PASSWORD,
+                    "captcha_answer": str(int(a2) + int(b2)),
+                },
+                HTTP_X_FORWARDED_FOR="198.51.100.99",
+            )
+            self.assertEqual(ok_victim.status_code, 302)
+            self.assertEqual(int(self.client.session["_auth_user_id"]), acct_target.pk)
+            self.assertTrue(
+                acct_target.notifications.filter(text__icontains="неудачных попыток входа").exists()
+            )
+        self.client.logout()
 
-        # Подтверждение email при включённом SMTP-флаге
+        # Одноразовое подтверждение email без автовхода и с проверкой повторного использования
         with override_settings(EMAIL_VERIFICATION_REQUIRED=True):
             reg_resp = self.client.post(
                 reverse("accounts:register"),
@@ -1155,6 +1187,308 @@ class AccountPrivacySafetyTests(TestCase):
             )
             verify_path = verify_line.split("http://testserver", 1)[-1]
             v_resp = self.client.get(verify_path)
-            self.assertRedirects(v_resp, reverse("accounts:profile", args=[new_user.pk]))
+            self.assertRedirects(v_resp, reverse("accounts:login"))
+            self.assertNotIn("_auth_user_id", self.client.session)
             new_user.refresh_from_db()
             self.assertTrue(new_user.is_active)
+            self.assertTrue(new_user.profile.email_verified)
+            # Повторное открытие одноразовой ссылки не проходит
+            reuse_resp = self.client.get(verify_path, follow=True)
+            self.assertContains(reuse_resp, "недействительна")
+
+    def test_minor_152fz_consent_audit_messenger_links_and_privacy_controls(self):
+        from django.conf import settings
+        from django.core.cache import cache
+        from django.utils import timezone
+        from core.models import AuditLog, Report
+        from portfolio.chat_forms import ChatMessageForm, TeamRoleForm
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+        now_year = timezone.now().year
+
+        # До 14 лет (ст. 28 ГК РФ) и 14-17 лет (ст. 26 ГК РФ) без согласия законного представителя блокируются
+        reg_url = reverse("accounts:register")
+        for username, year, expected_article in (
+            ("young_kid_12", now_year - 12, "28"),
+            ("teen_kid_15", now_year - 15, "26"),
+        ):
+            r = self.client.post(
+                reg_url,
+                {
+                    "username": username,
+                    "birth_year": str(year),
+                    "password1": PASSWORD,
+                    "password2": PASSWORD,
+                    "agree": "on",
+                },
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("guardian_consent", r.context["form"].errors)
+            self.assertIn(expected_article, " ".join(r.context["form"].errors["guardian_consent"]))
+
+        # Успешная регистрация школьника сохраняет отметки времени согласия и версию политики
+        ok_reg = self.client.post(
+            reg_url,
+            {
+                "username": "legal_teen_15",
+                "birth_year": str(now_year - 15),
+                "guardian_consent": "on",
+                "password1": PASSWORD,
+                "password2": PASSWORD,
+                "agree": "on",
+            },
+        )
+        self.assertEqual(ok_reg.status_code, 302)
+        kid = User.objects.get(username="legal_teen_15")
+        self.assertIsNotNone(kid.profile.consent_given_at)
+        self.assertIsNotNone(kid.profile.guardian_consent_at)
+        self.assertEqual(kid.profile.policy_version, settings.PRIVACY_POLICY_VERSION)
+
+        # Согласие на распространение (ст. 10.1 152-ФЗ) фиксируется при включении и сбрасывается при отзыве
+        edit_url = reverse("accounts:profile_edit")
+        r_enable = self.client.post(
+            edit_url,
+            {
+                "school": "Школа № 1",
+                "city": "Брянск",
+                "interests": "Секретные интересы олимпиады",
+                "about": "Секретное описание для авторизованных",
+                "show_school_city": "on",
+                "show_bio": "on",
+                "show_portfolio": "on",
+                "show_wall": "on",
+            },
+        )
+        self.assertEqual(r_enable.status_code, 302)
+        kid.profile.refresh_from_db()
+        self.assertIsNotNone(kid.profile.distribution_consent_at)
+
+        # Мессенджер-ссылки блокируются в профиле, чате и названии роли
+        for bad_link in (
+            "Связь https://t.me/kid_channel",
+            "https://wa.me/79001112233",
+            "discord.gg/schoolinvite",
+        ):
+            r_bad_prof = self.client.post(edit_url, {"about": bad_link})
+            self.assertEqual(r_bad_prof.status_code, 200)
+            self.assertFalse(r_bad_prof.context["form"].is_valid())
+            self.assertFalse(ChatMessageForm({"text": bad_link}).is_valid())
+            self.assertFalse(TeamRoleForm({"name": bad_link}).is_valid())
+
+        # Аноним не видит «О себе», «Интересы» и стену даже при включённых флагах
+        ProfileComment = kid.wall_comments.model
+        ProfileComment.objects.create(owner=kid, author=kid, text="Секретная запись стены")
+        self.client.logout()
+        anon_prof = self.client.get(reverse("accounts:profile", args=[kid.pk]))
+        self.assertEqual(anon_prof.status_code, 200)
+        self.assertNotContains(anon_prof, "Секретные интересы олимпиады")
+        self.assertNotContains(anon_prof, "Секретное описание для авторизованных")
+        self.assertNotContains(anon_prof, "Секретная запись стены")
+
+        viewer = make_user("school_peer")
+        self.client.force_login(viewer)
+        auth_prof = self.client.get(reverse("accounts:profile", args=[kid.pk]))
+        self.assertContains(auth_prof, "Секретные интересы олимпиады")
+        self.assertContains(auth_prof, "Секретная запись стены")
+
+        # Снятие всех флагов приватности отзывает согласие на распространение (distribution_consent_at = None)
+        self.client.force_login(kid)
+        r_revoke = self.client.post(edit_url, {"school": "Школа № 1"})
+        self.assertEqual(r_revoke.status_code, 302)
+        kid.profile.refresh_from_db()
+        self.assertIsNone(kid.profile.distribution_consent_at)
+
+        # Выгрузка JSON содержит правовые отметки и расширенные разделы активности
+        export_resp = self.client.get(reverse("accounts:data_export"))
+        self.assertEqual(export_resp.status_code, 200)
+        payload = export_resp.json()
+        for key in (
+            "consent_given_at",
+            "guardian_consent_at",
+            "distribution_consent_at",
+            "policy_version",
+        ):
+            self.assertIn(key, payload["profile"])
+        for key in (
+            "team_memberships",
+            "team_responses",
+            "chat_messages",
+            "notifications",
+            "reports",
+        ):
+            self.assertIn(key, payload)
+
+        # Удаление аккаунта удаляет жалобы на профиль и обезличивает AuditLog
+        kid_uid = kid.pk
+        kid_pid = kid.profile.pk
+        Report.objects.create(
+            reporter=viewer,
+            kind="profile",
+            object_id=kid_pid,
+            reason="Тестовая жалоба на профиль",
+        )
+        AuditLog.objects.create(actor=viewer, action="test_action", target="legal_teen_15")
+        del_resp = self.client.post(
+            reverse("accounts:delete_account"),
+            {"password": PASSWORD, "confirm": "on"},
+        )
+        self.assertRedirects(del_resp, reverse("home"))
+        self.assertFalse(Report.objects.filter(kind="profile", object_id=kid_pid).exists())
+        self.assertFalse(AuditLog.objects.filter(target="legal_teen_15").exists())
+        self.assertTrue(AuditLog.objects.filter(target=f"deleted-user-{kid_uid}").exists())
+
+    def test_audit_forged_token_unique_email_enumeration_and_event_privacy(self):
+        from datetime import timedelta
+        from django.core.cache import cache
+        from django.core.signing import TimestampSigner
+        from django.utils import timezone
+        from events.models import Event, EventAttendance
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        victim = make_user("victim_no_email")
+        victim.is_active = False
+        victim.save(update_fields=["is_active"])
+        forged = TimestampSigner(salt="accounts.verify_email").sign(f"{victim.pk}:")
+        forged_resp = self.client.get(reverse("accounts:verify_email", args=[forged]), follow=True)
+        self.assertContains(forged_resp, "недействительна")
+        victim.refresh_from_db()
+        self.assertFalse(victim.is_active)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        # Защита от user enumeration на username и email при регистрации
+        existing = make_user("enum_user")
+        existing.email = "taken@example.com"
+        existing.save(update_fields=["email"])
+        reg_url = reverse("accounts:register")
+        r_dup_user = self.client.post(
+            reg_url,
+            {
+                "username": "enum_user",
+                "email": "fresh@example.com",
+                "birth_year": "1995",
+                "password1": PASSWORD,
+                "password2": PASSWORD,
+                "agree": "on",
+            },
+        )
+        r_dup_email = self.client.post(
+            reg_url,
+            {
+                "username": "fresh_enum_user",
+                "email": "TAKEN@example.com",
+                "birth_year": "1995",
+                "password1": PASSWORD,
+                "password2": PASSWORD,
+                "agree": "on",
+            },
+        )
+        self.assertEqual(r_dup_user.status_code, 200)
+        self.assertEqual(r_dup_email.status_code, 200)
+        self.assertEqual(r_dup_user.context["form"].non_field_errors(), r_dup_email.context["form"].non_field_errors())
+        self.assertFalse(User.objects.filter(username="fresh_enum_user").exists())
+
+        # Событие: аноним и не давший согласия не раскрывают список участников, но счётчик виден
+        ev = Event.objects.create(
+            title="Закрытый список участников",
+            event_type=Event.Type.COMPETITION,
+            starts_at=timezone.now() + timedelta(days=5),
+            place="Брянск",
+            description="Описание события",
+            is_published=True,
+        )
+        quiet_user = make_user("quiet_attendee")
+        Profile.objects.get_or_create(user=quiet_user)
+        public_user = make_user("public_attendee")
+        Profile.objects.update_or_create(user=public_user, defaults={"show_event_attendance": True})
+        EventAttendance.objects.create(event=ev, user=quiet_user)
+        EventAttendance.objects.create(event=ev, user=public_user)
+
+        ev_url = ev.get_absolute_url()
+        anon_ev = self.client.get(ev_url)
+        self.assertContains(anon_ev, "Участников: 2")
+        self.assertNotContains(anon_ev, "quiet_attendee")
+        self.assertNotContains(anon_ev, "public_attendee")
+
+        observer = make_user("event_observer")
+        self.client.force_login(observer)
+        auth_ev = self.client.get(ev_url)
+        self.assertContains(auth_ev, "Участников: 2")
+        self.assertNotContains(auth_ev, "quiet_attendee")
+        self.assertContains(auth_ev, "public_attendee")
+
+    def test_privacy_defaults_require_distribution_consent_and_email_rollback_and_resend(self):
+        import smtplib
+        from unittest.mock import patch
+        from django.core import mail
+        from django.core.cache import cache
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        # 1. Закрытые дефолты и обязательность distribution_consent_at
+        closed_owner = make_user("closed_default_owner")
+        Profile.objects.update_or_create(
+            user=closed_owner,
+            defaults={"show_portfolio": True, "show_wall": True, "distribution_consent_at": None},
+        )
+        PortfolioItem.objects.create(user=closed_owner, title="Неопубликованный диплом", year=2026)
+        ProfileComment.objects.create(owner=closed_owner, author=closed_owner, text="Скрытая стена без согласия")
+
+        peer = make_user("closed_viewer")
+        self.client.force_login(peer)
+        prof_resp = self.client.get(reverse("accounts:profile", args=[closed_owner.pk]))
+        self.assertNotContains(prof_resp, "Неопубликованный диплом")
+        self.assertNotContains(prof_resp, "Скрытая стена без согласия")
+        self.client.logout()
+
+        # 2. Сбой send_mail откатывает создание пользователя (не оставляет inactive-сироту)
+        with override_settings(EMAIL_VERIFICATION_REQUIRED=True):
+            with patch("accounts.views.send_mail", side_effect=smtplib.SMTPException("SMTP down")):
+                fail_resp = self.client.post(
+                    reverse("accounts:register"),
+                    {
+                        "username": "smtp_fail_kid",
+                        "email": "rollback_check@example.com",
+                        "birth_year": "1995",
+                        "password1": PASSWORD,
+                        "password2": PASSWORD,
+                        "agree": "on",
+                    },
+                )
+            self.assertEqual(fail_resp.status_code, 503)
+            self.assertFalse(User.objects.filter(username="smtp_fail_kid").exists())
+            self.assertFalse(User.objects.filter(email="rollback_check@example.com").exists())
+
+            # 3. Успешная регистрация + resend_verification с нейтральным ответом и рабочим токеном
+            ok_resp = self.client.post(
+                reverse("accounts:register"),
+                {
+                    "username": "resend_kid",
+                    "email": "resend_check@example.com",
+                    "birth_year": "1995",
+                    "password1": PASSWORD,
+                    "password2": PASSWORD,
+                    "agree": "on",
+                },
+            )
+            self.assertRedirects(ok_resp, reverse("accounts:login"))
+            self.assertEqual(len(mail.outbox), 1)
+
+            resend_url = reverse("accounts:resend_verification")
+            r_missing = self.client.post(resend_url, {"email": "unknown_nobody@example.com"}, follow=True)
+            self.assertContains(r_missing, "Если учётная запись с этим адресом ожидает подтверждения")
+            self.assertEqual(len(mail.outbox), 1)
+
+            r_real = self.client.post(resend_url, {"email": "resend_check@example.com"}, follow=True)
+            self.assertContains(r_real, "Если учётная запись с этим адресом ожидает подтверждения")
+            self.assertEqual(len(mail.outbox), 2)
+
+            new_link = next(
+                line for line in mail.outbox[1].body.splitlines() if "/verify-email/" in line
+            )
+            v_resp = self.client.get(new_link.split("http://testserver", 1)[-1])
+            self.assertRedirects(v_resp, reverse("accounts:login"))
+            self.assertTrue(User.objects.get(username="resend_kid").is_active)

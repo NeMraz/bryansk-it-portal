@@ -445,7 +445,11 @@
     if (expandBtn) {
       expandBtn.setAttribute("aria-pressed", isExpanded ? "true" : "false");
       expandBtn.classList.toggle("is-active", isExpanded);
-      expandBtn.textContent = isExpanded ? "✕ Свернуть" : "⤢ Развернуть";
+      if (window.IT32UiIcon) {
+        window.IT32UiIcon.setContent(expandBtn, isExpanded ? "close" : "expand", isExpanded ? "Свернуть" : "Развернуть");
+      } else {
+        expandBtn.textContent = isExpanded ? "Свернуть" : "Развернуть";
+      }
     }
     renderSvg();
   }

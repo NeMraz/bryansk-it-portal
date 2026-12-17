@@ -671,7 +671,12 @@
 
   function updateToggleLabel() {
     if (!toggleBtn) return;
-    toggleBtn.textContent = userPaused ? "▶ Анимация космоса" : "⏸ Пауза космоса";
+    var label = userPaused ? "Анимация космоса" : "Пауза космоса";
+    if (window.IT32UiIcon) {
+      window.IT32UiIcon.setContent(toggleBtn, userPaused ? "play" : "pause", label);
+    } else {
+      toggleBtn.textContent = label;
+    }
   }
 
   function step(now) {

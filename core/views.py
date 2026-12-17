@@ -1,6 +1,7 @@
 import os
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -190,6 +191,20 @@ def about(request):
         request,
         "core/about.html",
         {"title": "О проекте", "stats": stats},
+    )
+
+
+def privacy(request):
+    return render(
+        request,
+        "core/privacy.html",
+        {
+            "title": "Политика обработки персональных данных",
+            "operator_name": settings.OPERATOR_NAME,
+            "operator_address": settings.OPERATOR_ADDRESS,
+            "operator_email": settings.OPERATOR_EMAIL or settings.DEFAULT_FROM_EMAIL,
+            "policy_version": settings.PRIVACY_POLICY_VERSION,
+        },
     )
 
 

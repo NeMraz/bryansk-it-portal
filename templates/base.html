@@ -16,10 +16,7 @@
     <meta property="og:site_name" content="IT-Брянск" />
     <meta property="og:locale" content="ru_RU" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23020306'/%3E%3Ccircle cx='50' cy='50' r='32' fill='none' stroke='%2327ea9a' stroke-width='8'/%3E%3Ccircle cx='50' cy='50' r='10' fill='%23facc15'/%3E%3C/svg%3E" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Montserrat:wght@500;700;800;900&display=swap" rel="stylesheet">
-    <script>
+    <script nonce="{{ csp_nonce }}">
       document.documentElement.classList.add("js");
       (function () {
         try {
@@ -32,9 +29,10 @@
         } catch (e) {}
       })();
     </script>
-    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=40">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=42">
 </head>
 <body>
+    {% include "includes/icon_sprite.html" %}
     <header class="site-header" id="site-header">
         <div class="container header-inner">
             <a class="brand" href="{% url 'home' %}">
@@ -57,8 +55,8 @@
             {% endwith %}
 
             <div class="nav-actions">
-                <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Переключить тему оформления">🌙 Тема</button>
-                <button class="warp-toggle" type="button" data-warp-toggle aria-pressed="true" title="Космический переход при переключении вкладок (можно отключить)" aria-label="Отключить космический переход вкладок">⚡ Варп</button>
+                <button class="theme-toggle" type="button" aria-pressed="false" aria-label="Переключить тему оформления"><svg class="ui-ico" aria-hidden="true"><use href="#ico-moon"></use></svg><span>Тема</span></button>
+                <button class="warp-toggle" type="button" data-warp-toggle aria-pressed="true" title="Космический переход при переключении вкладок (можно отключить)" aria-label="Отключить космический переход вкладок"><svg class="ui-ico" aria-hidden="true"><use href="#ico-warp-on"></use></svg><span>Варп</span></button>
                 {% if user.is_authenticated %}
                     <a href="{% url 'notifications' %}" class="nav-notif">
                         Уведомления{% if unread_count %} <span class="count">{{ unread_count }}</span>{% endif %}
@@ -73,18 +71,18 @@
                             <div class="cabinet-dropdown-head">
                                 <span class="cabinet-kicker">CABINET // {{ user.username }}</span>
                             </div>
-                            <a href="{% url 'accounts:profile' user.id %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">◈</span><span>Мой профиль</span></a>
-                            <a href="{% url 'accounts:password_change' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">◉</span><span>Сменить пароль</span></a>
-                            <a href="{% url 'portfolio:my' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">✦</span><span>Мои проекты</span></a>
-                            <a href="{% url 'schools' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">⌖</span><span>Атлас школ</span></a>
+                            <a href="{% url 'accounts:profile' user.id %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-user"></use></svg></span><span>Мой профиль</span></a>
+                            <a href="{% url 'accounts:password_change' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-lock"></use></svg></span><span>Сменить пароль</span></a>
+                            <a href="{% url 'portfolio:my' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-folder"></use></svg></span><span>Мои проекты</span></a>
+                            <a href="{% url 'schools' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-map"></use></svg></span><span>Атлас школ</span></a>
                             {% if chat_enabled %}
-                                <a href="{% url 'portfolio:chats' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">◌</span><span>Чаты команд</span></a>
+                                <a href="{% url 'portfolio:chats' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-chat"></use></svg></span><span>Чаты команд</span></a>
                             {% endif %}
-                            <a href="{% url 'team_board:my' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">◎</span><span>Мои объявления</span></a>
-                            <a href="{% url 'portfolio:favorites' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true">★</span><span>Избранное</span></a>
+                            <a href="{% url 'team_board:my' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-handshake"></use></svg></span><span>Мои объявления</span></a>
+                            <a href="{% url 'portfolio:favorites' %}" class="cabinet-dropdown-item" role="menuitem"><span class="cabinet-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-star"></use></svg></span><span>Избранное</span></a>
                             <form class="logout-form" method="post" action="{% url 'accounts:logout' %}">
                                 {% csrf_token %}
-                                <button type="submit" class="cabinet-dropdown-item cabinet-dropdown-logout" role="menuitem"><span class="cabinet-ico" aria-hidden="true">⏻</span><span>Выйти</span></button>
+                                <button type="submit" class="cabinet-dropdown-item cabinet-dropdown-logout" role="menuitem"><span class="cabinet-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-logout"></use></svg></span><span>Выйти</span></button>
                             </form>
                         </div>
                     </div>
@@ -171,17 +169,17 @@
                 {% else %}02{% endif %}
             </span>
             <span class="edge-dock-pct" id="edge-scroll-pct" aria-hidden="true">0%</span>
-            <button type="button" class="edge-dock-btn" id="edge-scroll-top" title="Наверх" aria-label="Прокрутить вверх">↑</button>
-            <button type="button" class="edge-dock-btn edge-dock-theme" data-theme-toggle-compact aria-pressed="false" title="Переключить тему оформления" aria-label="Переключить тему оформления">🌙</button>
-            <button type="button" class="edge-dock-btn edge-dock-warp" data-warp-toggle-compact aria-pressed="true" title="Космический переход: Вкл (отключить)" aria-label="Отключить космический переход вкладок">⚡</button>
-            <a class="edge-dock-btn{% if rm and rm.url_name == 'search' %} is-active{% endif %}" href="{% url 'search' %}" title="Поиск по порталу" aria-label="Поиск">⌕</a>
-            <a class="edge-dock-btn{% if rm and rm.app_name == 'portfolio' and rm.url_name != 'chat' and rm.url_name != 'chats' %} is-active{% endif %}" href="{% url 'portfolio:list' %}" title="Проекты" aria-label="Проекты">◈</a>
-            <a class="edge-dock-btn{% if rm and rm.app_name == 'team_board' %} is-active{% endif %}" href="{% url 'team_board:list' %}" title="Команды" aria-label="Команды">◎</a>
-            <a class="edge-dock-btn{% if rm and rm.app_name == 'events' %} is-active{% endif %}" href="{% url 'events:list' %}" title="Афиша" aria-label="Афиша">✦</a>
+            <button type="button" class="edge-dock-btn" id="edge-scroll-top" title="Наверх" aria-label="Прокрутить вверх"><svg class="ui-ico" aria-hidden="true"><use href="#ico-arrow-up"></use></svg></button>
+            <button type="button" class="edge-dock-btn edge-dock-theme" data-theme-toggle-compact aria-pressed="false" title="Переключить тему оформления" aria-label="Переключить тему оформления"><svg class="ui-ico" aria-hidden="true"><use href="#ico-moon"></use></svg></button>
+            <button type="button" class="edge-dock-btn edge-dock-warp" data-warp-toggle-compact aria-pressed="true" title="Космический переход: Вкл (отключить)" aria-label="Отключить космический переход вкладок"><svg class="ui-ico" aria-hidden="true"><use href="#ico-warp-on"></use></svg></button>
+            <a class="edge-dock-btn{% if rm and rm.url_name == 'search' %} is-active{% endif %}" href="{% url 'search' %}" title="Поиск по порталу" aria-label="Поиск"><svg class="ui-ico" aria-hidden="true"><use href="#ico-search"></use></svg></a>
+            <a class="edge-dock-btn{% if rm and rm.app_name == 'portfolio' and rm.url_name != 'chat' and rm.url_name != 'chats' %} is-active{% endif %}" href="{% url 'portfolio:list' %}" title="Проекты" aria-label="Проекты"><svg class="ui-ico" aria-hidden="true"><use href="#ico-folder"></use></svg></a>
+            <a class="edge-dock-btn{% if rm and rm.app_name == 'team_board' %} is-active{% endif %}" href="{% url 'team_board:list' %}" title="Команды" aria-label="Команды"><svg class="ui-ico" aria-hidden="true"><use href="#ico-handshake"></use></svg></a>
+            <a class="edge-dock-btn{% if rm and rm.app_name == 'events' %} is-active{% endif %}" href="{% url 'events:list' %}" title="Афиша" aria-label="Афиша"><svg class="ui-ico" aria-hidden="true"><use href="#ico-calendar"></use></svg></a>
             {% if user.is_authenticated %}
-                <a class="edge-dock-btn{% if rm and rm.app_name == 'accounts' %} is-active{% endif %}" href="{% url 'accounts:profile' user.id %}" title="Мой профиль ({{ user.username }})" aria-label="Мой профиль">◐</a>
+                <a class="edge-dock-btn{% if rm and rm.app_name == 'accounts' %} is-active{% endif %}" href="{% url 'accounts:profile' user.id %}" title="Мой профиль ({{ user.username }})" aria-label="Мой профиль"><svg class="ui-ico" aria-hidden="true"><use href="#ico-user"></use></svg></a>
             {% else %}
-                <a class="edge-dock-btn{% if rm and rm.app_name == 'accounts' %} is-active{% endif %}" href="{% url 'accounts:login' %}" title="Войти в профиль" aria-label="Войти">→</a>
+                <a class="edge-dock-btn{% if rm and rm.app_name == 'accounts' %} is-active{% endif %}" href="{% url 'accounts:login' %}" title="Войти в профиль" aria-label="Войти"><svg class="ui-ico" aria-hidden="true"><use href="#ico-arrow-right"></use></svg></a>
             {% endif %}
         </nav>
 
@@ -247,14 +245,14 @@
                 <a href="{% url 'accounts:login' %}" class="mbn-link">Войти</a>
                 <a href="{% url 'accounts:register' %}" class="mbn-link">Регистрация</a>
             {% endif %}
-            <button type="button" class="mbn-link" data-warp-toggle aria-pressed="true">⚡ Космический переход: Вкл</button>
+            <button type="button" class="mbn-link" data-warp-toggle aria-pressed="true"><svg class="ui-ico" aria-hidden="true"><use href="#ico-warp-on"></use></svg><span>Космический переход: Вкл</span></button>
         </div>
     </div>
     {% endwith %}
 
     <div class="cosmic-warp-veil" id="cosmic-warp-veil" aria-hidden="true" hidden></div>
 
-    <script src="{% static 'js/script.js' %}?v=23" defer></script>
+    <script src="{% static 'js/script.js' %}?v=24" defer></script>
     <script src="{% static 'js/visual-fx.js' %}?v=8" defer></script>
     <script src="{% static 'js/markdown-ui.js' %}?v=1" defer></script>
     {% block extra_js %}{% endblock %}

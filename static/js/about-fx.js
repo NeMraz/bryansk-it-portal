@@ -13,7 +13,11 @@
   function syncRadar() {
     if (!radar || !radarBtn) return;
     radar.classList.toggle("is-paused", radarPaused);
-    radarBtn.textContent = radarPaused ? "▶ Радар" : "⏸ Радар";
+    if (window.IT32UiIcon) {
+      window.IT32UiIcon.setContent(radarBtn, radarPaused ? "play" : "pause", "Радар");
+    } else {
+      radarBtn.textContent = "Радар";
+    }
   }
 
   if (radar && radarBtn) {

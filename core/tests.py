@@ -1535,3 +1535,188 @@ class P2P3FixesTests(TestCase):
         self.assertContains(resp, "about-flow-tabs")
         self.assertContains(resp, "about-fx.js?v=1")
         self.assertEqual(resp.context["stats"]["projects"], 1)
+
+    def test_privacy_policy_legal_clauses_and_no_external_fonts(self):
+        with override_settings(
+            OPERATOR_NAME="МАОУ Лицей № 1 Брянска",
+            OPERATOR_ADDRESS="241000, г. Брянск, ул. Тестовая, д. 1",
+            OPERATOR_EMAIL="dpo@school.local",
+        ):
+            priv = self.client.get(reverse("privacy"))
+        self.assertEqual(priv.status_code, 200)
+        self.assertContains(priv, "МАОУ Лицей № 1 Брянска")
+        self.assertContains(priv, "241000, г. Брянск, ул. Тестовая, д. 1")
+        self.assertContains(priv, "dpo@school.local")
+        self.assertContains(priv, "10.1")
+        self.assertContains(priv, "ст. 18")
+        self.assertContains(priv, "ст. 26 и ст. 28 ГК РФ")
+        self.assertContains(priv, "436-ФЗ")
+
+        for url in (reverse("home"), reverse("privacy"), reverse("accounts:register")):
+            page = self.client.get(url)
+            self.assertEqual(page.status_code, 200)
+            self.assertNotContains(page, "fonts.googleapis.com")
+            self.assertNotContains(page, "fonts.gstatic.com")
+
+        reg_page = self.client.get(reverse("accounts:register"))
+        self.assertContains(reg_page, "меньше 14 лет")
+        self.assertContains(reg_page, "14–17 лет")
+
+        user = make_user("privacy_ui_user")
+        self.client.force_login(user)
+        edit_page = self.client.get(reverse("accounts:profile_edit"))
+        self.assertContains(edit_page, "ст. 10.1 152-ФЗ")
+
+    def test_svg_icons_replace_emojis_across_pages(self):
+        author = make_user("svg_author")
+        proj = make_project(author, title="Векторный проект")
+        forbidden_emojis = ("🤝", "🚀", "🏆", "⭐", "💬", "🧠", "🎓", "📡", "🦖", "🌙", "☀️", "⚡", "📌", "📋", "⏸", "▶")
+        self.client.force_login(author)
+        for url in (
+            reverse("home"),
+            reverse("about"),
+            reverse("schools"),
+            reverse("accounts:profile", args=[author.pk]),
+            reverse("portfolio:board", args=[proj.pk]),
+            reverse("portfolio:chat", args=[proj.pk]),
+        ):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, 'class="ui-sprite"')
+            self.assertContains(resp, '<svg class="ui-ico"')
+            for em in forbidden_emojis:
+                self.assertNotContains(resp, em)
+        # Проверим конкретные SVG-символы на вкладках «О проекте» и в профиле
+        about_resp = self.client.get(reverse("about"))
+        self.assertContains(about_resp, "#ico-signal")
+        self.assertContains(about_resp, "#ico-dino")
+        prof_resp = self.client.get(reverse("accounts:profile", args=[author.pk]))
+        self.assertContains(prof_resp, "#ico-rocket")
+
+    def test_security_audit_fixes_csp_admin_throttle_images_secret_and_backup(self):
+        from io import BytesIO
+        import tempfile
+        from pathlib import Path
+        from django.conf import settings
+        from django.core.cache import cache
+        from django.core.exceptions import ValidationError
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from PIL import Image
+        from config.settings import validate_secret_key
+        from core.images import optimize_uploaded_image
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        # 1. SECRET_KEY validation rejects placeholders and short keys
+        for bad_key in (
+            "",
+            "short-key",
+            "dev-only-insecure-key",
+            "change-me-in-production-to-a-long-random-50-char-key",
+            "a" * 60,
+        ):
+            with self.assertRaises(RuntimeError):
+                validate_secret_key(bad_key)
+        validate_secret_key("K9!pX3#vQ7@mZ2^wL8*nR4$tY6&bF5+jD1_hG0~sA9-cV3=eN7")
+
+        # 2. Strict CSP with nonce, Permissions-Policy, COOP, and zero inline event handlers
+        resp = self.client.get(reverse("home"))
+        self.assertEqual(resp.status_code, 200)
+        csp = resp.headers.get("Content-Security-Policy", "")
+        self.assertIn("script-src 'self' 'nonce-", csp)
+        self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
+        self.assertIn("Permissions-Policy", resp.headers)
+        self.assertEqual(resp.headers.get("Cross-Origin-Opener-Policy"), "same-origin")
+        nonce = resp.context["csp_nonce"]
+        self.assertTrue(nonce)
+        self.assertContains(resp, f'<script nonce="{nonce}">')
+
+        # 3. Admin login throttling (429 after repeated failures)
+        for _ in range(5):
+            r = self.client.post(
+                "/admin/login/",
+                {"username": "admin_brute", "password": "wrong"},
+            )
+            self.assertEqual(r.status_code, 200)
+        locked_admin = self.client.post(
+            "/admin/login/",
+            {"username": "admin_brute", "password": "wrong"},
+        )
+        self.assertEqual(locked_admin.status_code, 429)
+
+        # 4. Image hardening: rejects disallowed format (BMP disguised as .png) and >25MP bomb
+        bmp_buf = BytesIO()
+        Image.new("RGB", (32, 32), color="red").save(bmp_buf, format="BMP")
+        bad_bmp = SimpleUploadedFile("fake.png", bmp_buf.getvalue(), content_type="image/png")
+        with self.assertRaises(ValidationError):
+            optimize_uploaded_image(bad_bmp)
+
+        bomb_buf = BytesIO()
+        Image.new("1", (6000, 6000)).save(bomb_buf, format="PNG")
+        bomb_file = SimpleUploadedFile("bomb.png", bomb_buf.getvalue(), content_type="image/png")
+        with self.assertRaises(ValidationError):
+            optimize_uploaded_image(bomb_file)
+
+        # 5. Backup command blocks writing inside MEDIA_ROOT / STATIC_ROOT
+        with tempfile.TemporaryDirectory() as td:
+            media_dir = Path(td) / "media"
+            media_dir.mkdir()
+            with override_settings(MEDIA_ROOT=media_dir):
+                with self.assertRaises(CommandError):
+                    call_command("backup", f"--output={media_dir / 'dump'}")
+
+        # 6. User enumeration mitigated in team_invite & team_set_mentor
+        owner = make_user("enum_proj_owner")
+        proj = make_project(owner, title="Проект без утечек")
+        self.client.force_login(owner)
+        r_inv_missing = self.client.post(
+            reverse("portfolio:team_invite", args=[proj.pk]),
+            {"username": "nonexistent_kid_xyz"},
+            follow=True,
+        )
+        existing_kid = make_user("real_kid_invitee")
+        r_inv_real = self.client.post(
+            reverse("portfolio:team_invite", args=[proj.pk]),
+            {"username": existing_kid.username},
+            follow=True,
+        )
+        self.assertEqual(
+            [str(m) for m in r_inv_missing.context["messages"]],
+            [str(m) for m in r_inv_real.context["messages"]],
+        )
+        r_m_missing = self.client.post(
+            reverse("portfolio:team_set_mentor", args=[proj.pk]),
+            {"username": "nonexistent_mentor_xyz"},
+            follow=True,
+        )
+        r_m_regular = self.client.post(
+            reverse("portfolio:team_set_mentor", args=[proj.pk]),
+            {"username": existing_kid.username},
+            follow=True,
+        )
+        self.assertEqual(
+            [str(m) for m in r_m_missing.context["messages"]],
+            [str(m) for m in r_m_regular.context["messages"]],
+        )
+
+    def test_settings_prod_rejects_lingering_debug_without_secret_key(self):
+        import os
+        import subprocess
+        import sys
+
+        env = os.environ.copy()
+        env.pop("DJANGO_SECRET_KEY", None)
+        env["DJANGO_DEBUG"] = "1"
+        env["DJANGO_ALLOWED_HOSTS"] = "example.ru"
+        env["DJANGO_ADMIN_URL"] = "panel-x7k2/"
+        proc = subprocess.run(
+            [sys.executable, "-c", "import config.settings_prod"],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("DJANGO_SECRET_KEY", proc.stderr)

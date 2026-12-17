@@ -1,4 +1,31 @@
 (function () {
+  function createSvgIcon(iconName) {
+    var NS = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "ui-ico");
+    svg.setAttribute("aria-hidden", "true");
+    var use = document.createElementNS(NS, "use");
+    use.setAttribute("href", "#ico-" + iconName);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function setUiIconContent(el, iconName, text) {
+    if (!el) return;
+    var nodes = [createSvgIcon(iconName)];
+    if (text) {
+      var span = document.createElement("span");
+      span.textContent = text;
+      nodes.push(span);
+    }
+    el.replaceChildren.apply(el, nodes);
+  }
+
+  window.IT32UiIcon = {
+    create: createSvgIcon,
+    setContent: setUiIconContent,
+  };
+
   /* ---------- Тема оформления ---------- */
   var html = document.documentElement;
   var themeButtons = document.querySelectorAll(".theme-toggle");
@@ -11,14 +38,15 @@
     } catch (e) {}
     var isDark = theme === "dark";
     var label = isDark ? "Переключить на светлую тему" : "Переключить на тёмную тему";
+    var themeIcon = isDark ? "sun" : "moon";
     themeButtons.forEach(function (btn) {
       btn.setAttribute("aria-pressed", isDark ? "true" : "false");
-      btn.textContent = isDark ? "☀️ Тема" : "🌙 Тема";
+      setUiIconContent(btn, themeIcon, "Тема");
       btn.setAttribute("aria-label", label);
     });
     compactThemeButtons.forEach(function (btn) {
       btn.setAttribute("aria-pressed", isDark ? "true" : "false");
-      btn.textContent = isDark ? "☀️" : "🌙";
+      setUiIconContent(btn, themeIcon, "");
       btn.setAttribute("aria-label", label);
       btn.setAttribute("title", label);
     });
@@ -81,22 +109,23 @@
       ? "Космический переход: Вкл (нажмите, чтобы отключить)"
       : "Космический переход: Выкл (нажмите, чтобы включить)";
 
+    var warpIcon = on ? "warp-on" : "warp-off";
     warpToggles.forEach(function (btn) {
       btn.setAttribute("aria-pressed", on ? "true" : "false");
       btn.classList.toggle("is-off", !on);
       btn.setAttribute("title", tip);
       btn.setAttribute("aria-label", tip);
       if (btn.classList.contains("mbn-link")) {
-        btn.textContent = on ? "⚡ Космический переход: Вкл" : "⊘ Космический переход: Выкл";
+        setUiIconContent(btn, warpIcon, on ? "Космический переход: Вкл" : "Космический переход: Выкл");
       } else {
-        btn.textContent = on ? "⚡ Варп" : "⊘ Варп";
+        setUiIconContent(btn, warpIcon, "Варп");
       }
     });
 
     warpCompactToggles.forEach(function (btn) {
       btn.setAttribute("aria-pressed", on ? "true" : "false");
       btn.classList.toggle("is-off", !on);
-      btn.textContent = on ? "⚡" : "⊘";
+      setUiIconContent(btn, warpIcon, "");
       btn.setAttribute("title", tip);
       btn.setAttribute("aria-label", tip);
     });
@@ -300,7 +329,7 @@
 
     function updateDemoToggle() {
       if (!demoToggle) return;
-      demoToggle.textContent = autoPlay ? "⏸ Пауза" : "▶ Автопоказ";
+      setUiIconContent(demoToggle, autoPlay ? "pause" : "play", autoPlay ? "Пауза" : "Автопоказ");
     }
 
     stepButtons.forEach(function (btn) {
@@ -344,4 +373,23 @@
       });
     });
   }
+
+  /* ---------- CSP-совместимые подтверждения действий (без inline-обработчиков) ---------- */
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form || typeof form.getAttribute !== "function") return;
+    var msg = form.getAttribute("data-confirm");
+    if (msg && !window.confirm(msg)) {
+      event.preventDefault();
+    }
+  });
+
+  document.addEventListener("click", function (event) {
+    var btn = event.target && event.target.closest ? event.target.closest("button[data-confirm], input[data-confirm]") : null;
+    if (!btn) return;
+    var msg = btn.getAttribute("data-confirm");
+    if (msg && !window.confirm(msg)) {
+      event.preventDefault();
+    }
+  });
 })();

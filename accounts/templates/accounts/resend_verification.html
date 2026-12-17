@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Повторная отправка подтверждения · IT-Брянск{% endblock %}
+
+{% block content %}
+<section class="form-block card">
+    <h1>Подтверждение email</h1>
+    <p class="meta">
+        Укажите адрес электронной почты, с которым вы регистрировались. Если аккаунт ещё не активирован,
+        мы вышлем новую одноразовую ссылку.
+    </p>
+    <form method="post">
+        {% csrf_token %}
+        <div class="form-group">
+            {{ form.email.label_tag }}
+            {{ form.email }}
+            {{ form.email.errors }}
+        </div>
+        {% if form.non_field_errors %}
+            <div class="errorlist">{{ form.non_field_errors }}</div>
+        {% endif %}
+        <button type="submit" class="btn">Отправить повторно</button>
+    </form>
+    <p><a href="{% url 'accounts:login' %}">← Вернуться ко входу</a></p>
+</section>
+{% endblock %}

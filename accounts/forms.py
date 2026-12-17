@@ -30,14 +30,14 @@ class RegisterForm(NoContactsFormMixin, UserCreationForm):
         help_text="Нужен для проверки минимального возраста и согласия законных представителей.",
     )
     agree = forms.BooleanField(
-        label="Я согласен(на) на обработку моих персональных данных",
+        label="Согласие на обработку персональных данных согласно Политике 152-ФЗ (до 14 лет даётся законным представителем)",
         error_messages={
             "required": "Без согласия регистрация невозможна.",
         },
     )
     guardian_consent = forms.BooleanField(
         required=False,
-        label="Подтверждаю согласие родителя / законного представителя (обязательно до 18 лет)",
+        label="Подтверждаю согласие родителя / законного представителя (обязательно до 18 лет по ст. 26 и 28 ГК РФ)",
     )
 
     class Meta(UserCreationForm.Meta):
@@ -50,8 +50,31 @@ class RegisterForm(NoContactsFormMixin, UserCreationForm):
             self.fields["email"].required = True
             self.fields["email"].label = "Email участника или родителя (потребуется подтверждение)"
 
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip().lower()
+        return email
+
+    def _post_clean(self):
+        super()._post_clean()
+        if "username" in self.errors:
+            # Скрываем сообщение об уже занятом логине, чтобы не допускать перебора пользователей
+            username_errs = self.errors.as_data().get("username", [])
+            if any(getattr(e, "code", None) == "unique" for e in username_errs):
+                del self.errors["username"]
+                self.add_error(
+                    None,
+                    "Не удалось завершить регистрацию с указанными данными. Попробуйте другой логин или адрес почты.",
+                )
+
     def clean(self):
         cleaned = super().clean()
+        email = (cleaned.get("email") or "").strip().lower()
+        if email and User.objects.filter(email__iexact=email).exists():
+            # Не раскрываем отдельно, занят ли именно email или username
+            self.add_error(
+                None,
+                "Не удалось завершить регистрацию с указанными данными. Попробуйте другой логин или адрес почты.",
+            )
         birth_year = cleaned.get("birth_year")
         current_year = timezone.now().year
         if birth_year is not None:
@@ -61,10 +84,15 @@ class RegisterForm(NoContactsFormMixin, UserCreationForm):
                 age = current_year - birth_year
                 if age < 7:
                     self.add_error("birth_year", "Регистрация на платформе доступна с 7 лет.")
+                elif age < 14 and not cleaned.get("guardian_consent"):
+                    self.add_error(
+                        "guardian_consent",
+                        "До 14 лет (ст. 28 ГК РФ) регистрацию и согласие родителя / законного представителя подтверждает взрослый.",
+                    )
                 elif age < 18 and not cleaned.get("guardian_consent"):
                     self.add_error(
                         "guardian_consent",
-                        "Для пользователей младше 18 лет требуется подтверждение согласия родителя или законного представителя.",
+                        "Для пользователей от 14 до 18 лет (ст. 26 ГК РФ) требуется подтверждение согласия родителя или законного представителя.",
                     )
         return cleaned
 
@@ -94,6 +122,7 @@ class ProfileForm(NoContactsFormMixin, forms.ModelForm):
             "show_bio",
             "show_portfolio",
             "show_wall",
+            "show_event_attendance",
         )
 
     def clean_avatar(self):
@@ -165,3 +194,12 @@ class WallCommentForm(NoContactsFormMixin, forms.ModelForm):
         fields = ('text',)
         labels = {'text': 'Ваш комментарий'}
         widgets = {'text': forms.Textarea(attrs={'rows': 3})}
+
+
+class ResendVerificationForm(forms.Form):
+    """Запрос повторной отправки письма подтверждения email."""
+
+    email = forms.EmailField(label="Email, указанный при регистрации")
+
+    def clean_email(self):
+        return (self.cleaned_data.get("email") or "").strip().lower()

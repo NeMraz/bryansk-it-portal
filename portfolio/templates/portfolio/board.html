@@ -15,7 +15,7 @@
     <div class="btn-group">
       <a href="{{ project.get_absolute_url }}#devlog" class="btn-outline btn-sm">К проекту и девлогу</a>
       {% if chat_enabled %}
-        <a href="{% url 'portfolio:chat' project.pk %}" class="btn btn-sm">💬 Чат команды</a>
+        <a href="{% url 'portfolio:chat' project.pk %}" class="btn btn-sm"><svg class="ui-ico" aria-hidden="true"><use href="#ico-chat"></use></svg><span>Чат команды</span></a>
       {% endif %}
       {% if user == project.author %}
         <a href="{% url 'portfolio:team' project.pk %}" class="btn-outline btn-sm">Команда</a>
@@ -116,18 +116,18 @@
 
                 {% if col.id == "done" %}
                   {% if task.devlog_entry %}
-                    <a href="{{ project.get_absolute_url }}#devlog" class="badge badge-approved">✓ В девлоге</a>
+                    <a href="{{ project.get_absolute_url }}#devlog" class="badge badge-approved"><svg class="ui-ico" aria-hidden="true"><use href="#ico-check"></use></svg><span>В девлоге</span></a>
                   {% else %}
                     <form method="post" action="{% url 'portfolio:board_to_devlog' project.pk task.pk %}" class="inline-form">
                       {% csrf_token %}
-                      <button type="submit" class="btn btn-small">🚀 В девлог</button>
+                      <button type="submit" class="btn btn-small"><svg class="ui-ico" aria-hidden="true"><use href="#ico-rocket"></use></svg><span>В девлог</span></button>
                     </form>
                   {% endif %}
                 {% endif %}
 
                 {% if user == project.author or user == task.author or can_moderate %}
                   <form method="post" action="{% url 'portfolio:board_delete' project.pk task.pk %}" class="inline-form"
-                        onsubmit="return confirm('Удалить задачу?');">
+                        data-confirm="Удалить задачу?">
                     {% csrf_token %}
                     <button type="submit" class="btn-ghost btn-small">Удалить</button>
                   </form>

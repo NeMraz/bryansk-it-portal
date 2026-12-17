@@ -207,13 +207,20 @@ def event_detail(request, pk):
         event.team_posts.filter(status=TeamPost.Status.APPROVED, is_open=True)
         .select_related("author")
     )
+    attendees = []
+    if request.user.is_authenticated:
+        attendees = list(
+            attendees_qs.filter(user__is_active=True)
+            .filter(Q(user__profile__show_event_attendance=True) | Q(user=request.user))
+            .distinct()[:24]
+        )
     return render(
         request,
         "events/event_detail.html",
         {
             "event": event,
             "attendees_count": attendees_qs.count(),
-            "attendees": attendees_qs[:24],
+            "attendees": attendees,
             "user_attending": user_attending,
             "event_posts": event_posts,
         },

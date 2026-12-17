@@ -30,7 +30,7 @@
 
         <h1 class="prof-title">
           <span>{{ owner.username }}</span>
-          {% if owner_is_mentor %}<span class="badge badge-pending">🎓 Наставник</span>{% endif %}
+          {% if owner_is_mentor %}<span class="badge badge-pending"><svg class="ui-ico" aria-hidden="true"><use href="#ico-mentor"></use></svg><span>Наставник</span></span>{% endif %}
         </h1>
 
         <div class="prof-meta-chips">
@@ -45,8 +45,8 @@
 
         {% if badges %}
           <div class="prof-badges">
-            {% for emoji, name in badges %}
-              <span class="badge badge-award">{{ emoji }} {{ name }}</span>
+            {% for icon, name in badges %}
+              <span class="badge badge-award"><svg class="ui-ico" aria-hidden="true"><use href="#ico-{{ icon }}"></use></svg><span>{{ name }}</span></span>
             {% endfor %}
           </div>
         {% endif %}
@@ -192,7 +192,7 @@
                 </button>
               {% endif %}
               <button type="button" class="prof-motion-btn" id="prof-radar-expand" aria-pressed="false">
-                ⤢ Развернуть
+                <svg class="ui-ico" aria-hidden="true"><use href="#ico-expand"></use></svg><span>Развернуть</span>
               </button>
             </div>
           </div>
@@ -342,7 +342,7 @@
               {% endif %}
               {% if user == comment.author or user == owner or perms.core.moderate_content %}
                 <form method="post" action="{% url 'accounts:wall_delete' comment.pk %}" style="display:inline"
-                      onsubmit="return confirm('Удалить комментарий?');">
+                      data-confirm="Удалить комментарий?">
                   {% csrf_token %}
                   <button type="submit" class="btn-outline btn-small">Удалить</button>
                 </form>
@@ -371,13 +371,13 @@
         <span class="prof-kicker">PILOT PASS // КАРТОЧКА-ПРОПУСК</span>
         <h2 id="prof-pass-title" style="margin:2px 0 0; font-size:1.1rem;">Пропуск участника {{ owner.username }}</h2>
       </div>
-      <button type="button" class="psys-ctrl-btn" id="prof-pass-close" aria-label="Закрыть">✕</button>
+      <button type="button" class="psys-ctrl-btn" id="prof-pass-close" aria-label="Закрыть"><svg class="ui-ico" aria-hidden="true"><use href="#ico-close"></use></svg></button>
     </div>
     <div class="prof-pass-canvas-wrap" id="prof-pass-canvas-wrap">
       <canvas id="prof-pass-canvas" class="prof-pass-canvas" width="820" height="470"></canvas>
     </div>
     <div class="prof-pass-actions">
-      <button type="button" class="btn btn-sm" id="prof-pass-download">⬇ Скачать PNG</button>
+      <button type="button" class="btn btn-sm" id="prof-pass-download"><svg class="ui-ico" aria-hidden="true"><use href="#ico-download"></use></svg><span>Скачать PNG</span></button>
       <button type="button" class="btn-outline btn-sm" id="prof-pass-copy">Копировать ссылку</button>
       <span class="meta" id="prof-pass-status"></span>
     </div>

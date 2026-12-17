@@ -52,7 +52,7 @@
       <li>
         <a href="{% url 'accounts:profile' item.user.id %}">{{ item.user.username }}</a>
         <form method="post" action="{% url 'portfolio:team_remove' project.pk item.user.id %}" style="display:inline"
-              onsubmit="return confirm('Убрать участника из команды?');">
+              data-confirm="Убрать участника из команды?">
           {% csrf_token %}
           <button type="submit" class="btn-outline btn-small">Убрать</button>
         </form>

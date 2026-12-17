@@ -34,7 +34,12 @@
             {{ form.password2 }}
             {{ form.password2.errors }}
         </div>
-        <div class="form-group">
+        <div class="form-group" style="padding:12px 14px; border:2px solid var(--bd); background:var(--bg2);">
+            <p class="form-help" style="margin:0 0 8px;">
+                <b>Возрастные требования (ст. 26 и ст. 28 ГК РФ, 152-ФЗ):</b>
+                если участнику <b>меньше 14 лет</b>, регистрацию и заполнение формы осуществляет родитель или законный представитель;
+                если участнику <b>14–17 лет</b>, необходимо согласие самого подростка и подтверждение законного представителя.
+            </p>
             <label class="checkbox-label">
                 {{ form.guardian_consent }}
                 {{ form.guardian_consent.label }}
@@ -54,7 +59,7 @@
         <p class="meta form-help">
             Подробнее:
             <a href="{% url "privacy" %}" target="_blank" rel="noopener">
-                политика обработки персональных данных
+                политика обработки персональных данных (152-ФЗ)
             </a>.
         </p>
         <button type="submit" class="btn">Зарегистрироваться</button>

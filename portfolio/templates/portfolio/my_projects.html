@@ -35,9 +35,9 @@
       <div class="btn-group">
         {% if project.status == "approved" %}
           {% if chat_enabled %}
-            <a href="{% url 'portfolio:chat' project.pk %}" class="btn btn-sm">💬 Чат команды</a>
+            <a href="{% url 'portfolio:chat' project.pk %}" class="btn btn-sm"><svg class="ui-ico" aria-hidden="true"><use href="#ico-chat"></use></svg><span>Чат команды</span></a>
           {% endif %}
-          <a href="{% url 'portfolio:board' project.pk %}" class="btn-outline btn-sm">📋 Канбан</a>
+          <a href="{% url 'portfolio:board' project.pk %}" class="btn-outline btn-sm"><svg class="ui-ico" aria-hidden="true"><use href="#ico-kanban"></use></svg><span>Канбан</span></a>
           <a href="{% url 'portfolio:team' project.pk %}" class="btn-outline btn-sm">Команда</a>
         {% endif %}
         <a href="{% url "portfolio:edit" project.pk %}" class="btn-outline btn-sm">Редактировать</a>

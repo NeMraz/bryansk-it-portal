@@ -72,8 +72,8 @@ html[data-warp="off"]::view-transition-group(*) {
   --shadow: 4px 4px 0 var(--sh);
   --shadow-sm: 2px 2px 0 var(--sh);
   --shadow-md: 6px 6px 0 var(--sh);
-  --font: "Montserrat", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
   --max-width: clamp(1120px, 78vw, 1320px);
 }
 
@@ -5747,4 +5747,69 @@ mark.search-hl {
     opacity: 0;
     transform: translate3d(-4px, 0, 0);
   }
+}
+
+/* ---------- Векторные SVG-иконки (вместо смайликов) ---------- */
+
+.ui-ico {
+  display: inline-block;
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.18em;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.theme-toggle,
+.warp-toggle,
+.nebula-pause-btn,
+.about-btn-dark,
+.about-radar-toggle,
+.prof-motion-btn,
+.psys-ctrl-btn,
+.btn-sm,
+.btn-small {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.cabinet-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cabinet-ico .ui-ico,
+.edge-dock-btn .ui-ico {
+  width: 16px;
+  height: 16px;
+}
+
+.about-bento-ico .ui-ico {
+  width: 20px;
+  height: 20px;
+}
+
+.chat-pin-tag {
+  display: inline-flex;
+  align-items: center;
+  color: var(--brand);
+}
+
+.chat-pin-tag .ui-ico {
+  width: 13px;
+  height: 13px;
+}
+
+.mbn-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }

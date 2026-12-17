@@ -44,8 +44,12 @@
             {{ form.allow_comments.errors }}
         </div>
         <fieldset class="form-group" style="border:2px solid var(--bd); padding:14px;">
-            <legend style="font-weight:800; padding:0 6px;">Приватность профиля</legend>
-            <p class="form-help" style="margin-top:0;">По умолчанию школа, город и раздел «о себе» скрыты от посторонних.</p>
+            <legend style="font-weight:800; padding:0 6px;">Приватность профиля и распространение данных (ст. 10.1 152-ФЗ)</legend>
+            <p class="form-help" style="margin-top:0;">
+                По умолчанию все разделы профиля (школа, город, «О себе», мини-портфолио, стена и участие в событиях) скрыты.
+                Включая пункты ниже, вы (или законный представитель) даёте отдельное согласие на распространение выбранных сведений;
+                снятие отметки в любой момент отзывает согласие и скрывает данные.
+            </p>
             <p style="margin:6px 0;">
                 <label class="checkbox-label">{{ form.show_school_city }} {{ form.show_school_city.label }}</label>
             </p>
@@ -55,8 +59,11 @@
             <p style="margin:6px 0;">
                 <label class="checkbox-label">{{ form.show_portfolio }} {{ form.show_portfolio.label }}</label>
             </p>
-            <p style="margin:6px 0 0;">
+            <p style="margin:6px 0;">
                 <label class="checkbox-label">{{ form.show_wall }} {{ form.show_wall.label }}</label>
+            </p>
+            <p style="margin:6px 0 0;">
+                <label class="checkbox-label">{{ form.show_event_attendance }} {{ form.show_event_attendance.label }}</label>
             </p>
         </fieldset>
         {% if form.non_field_errors %}

@@ -125,7 +125,7 @@
               {% endif %}
               {% if user == upd.author or user == project.author or perms.core.moderate_content %}
                 <form method="post" action="{% url 'portfolio:devlog_delete' upd.pk %}" class="inline-form"
-                      onsubmit="return confirm('Удалить запись дневника?');">
+                      data-confirm="Удалить запись дневника?">
                   {% csrf_token %}
                   <button type="submit" class="btn-ghost btn-sm">Удалить</button>
                 </form>
@@ -163,7 +163,7 @@
       {% if user == review.author or perms.core.moderate_content %}
         <div class="devlog-foot">
           <form method="post" action="{% url 'portfolio:mentor_review_delete' review.pk %}" class="inline-form"
-                onsubmit="return confirm('Удалить рецензию?');">
+                data-confirm="Удалить рецензию?">
             {% csrf_token %}
             <button type="submit" class="btn-ghost btn-sm">Удалить рецензию</button>
           </form>
@@ -229,7 +229,7 @@
 
     {% elif my_membership.status == 'accepted' %}
       <form method="post" action="{% url 'portfolio:team_remove' project.pk user.id %}"
-            onsubmit="return confirm('Выйти из команды проекта?');">
+            data-confirm="Выйти из команды проекта?">
         {% csrf_token %}
         <button type="submit" class="btn-outline">Выйти из команды</button>
       </form>
@@ -316,7 +316,7 @@
           {% if user == comment.author or perms.core.moderate_content %}
             <form method="post"
                   action="{% url 'portfolio:comment_delete' comment.pk %}"
-                  onsubmit="return confirm('Удалить комментарий?');"
+                  data-confirm="Удалить комментарий?"
                   style="display:inline;">
               {% csrf_token %}
               <button type="submit" class="btn-ghost btn-sm">Удалить</button>
@@ -357,9 +357,9 @@
           {% if user == project.author or user == project.mentor or is_member %}
             <div class="btn-group" style="margin:10px 0;">
               {% if chat_enabled %}
-                <a class="btn btn-sm" href="{% url 'portfolio:chat' project.pk %}">💬 Чат команды</a>
+                <a class="btn btn-sm" href="{% url 'portfolio:chat' project.pk %}"><svg class="ui-ico" aria-hidden="true"><use href="#ico-chat"></use></svg><span>Чат команды</span></a>
               {% endif %}
-              <a class="btn-outline btn-sm" href="{% url 'portfolio:board' project.pk %}">📋 Канбан задач</a>
+              <a class="btn-outline btn-sm" href="{% url 'portfolio:board' project.pk %}"><svg class="ui-ico" aria-hidden="true"><use href="#ico-kanban"></use></svg><span>Канбан задач</span></a>
               {% if user == project.author %}
                 <a class="btn-outline btn-sm" href="{% url 'portfolio:team' project.pk %}">Управление командой{% if pending_count %} ({{ pending_count }}){% endif %}</a>
               {% endif %}

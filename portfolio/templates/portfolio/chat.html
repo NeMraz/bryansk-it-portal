@@ -69,7 +69,7 @@
           </div>
         </div>
         <div class="chat-topbar-actions">
-          <a href="{% url 'portfolio:board' project.pk %}" class="btn-outline btn-sm">📋 Канбан</a>
+          <a href="{% url 'portfolio:board' project.pk %}" class="btn-outline btn-sm"><svg class="ui-ico" aria-hidden="true"><use href="#ico-kanban"></use></svg><span>Канбан</span></a>
           <a href="{{ project.get_absolute_url }}" class="btn-outline btn-sm">К проекту</a>
           {% if access.is_owner %}
             <a href="{% url 'portfolio:team' project.pk %}" class="btn-outline btn-sm">Команда</a>
@@ -80,7 +80,7 @@
 
       <details class="chat-pinned-strip" id="chat-pinned-strip"{% if not pinned %} hidden{% endif %}>
         <summary>
-          <span class="mono-kicker" id="chat-pinned-title">📌 ЗАКРЕПЛЕНО ({{ pinned|length }})</span>
+          <span class="mono-kicker" id="chat-pinned-title"><svg class="ui-ico" aria-hidden="true"><use href="#ico-pin"></use></svg><span>ЗАКРЕПЛЕНО ({{ pinned|length }})</span></span>
           <span class="chat-pinned-preview" id="chat-pinned-preview">{% if pinned %}{{ pinned.0.author.username }}: {{ pinned.0.text|truncatechars:70 }}{% endif %}</span>
         </summary>
         <div class="chat-pinned-list" id="chat-pinned-list">
@@ -130,7 +130,7 @@
                   <span class="chat-role-pill is-mentor">Наставник</span>
                 {% endif %}
                 {% if message.is_pinned and not message.deleted_at %}
-                  <span class="chat-pin-tag" title="Закреплено">📌</span>
+                  <span class="chat-pin-tag" title="Закреплено"><svg class="ui-ico" aria-hidden="true"><use href="#ico-pin"></use></svg></span>
                 {% endif %}
               </div>
 
@@ -154,7 +154,7 @@
                     {% endif %}
                     {% if message.can_delete_it %}
                       <form method="post" action="{% url 'portfolio:chat_delete' project.pk message.pk %}" class="inline-form"
-                            onsubmit="return confirm('Удалить сообщение?');">
+                            data-confirm="Удалить сообщение?">
                         {% csrf_token %}
                         <button type="submit" class="chat-act-btn is-danger">Удалить</button>
                       </form>

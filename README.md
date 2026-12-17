@@ -49,8 +49,8 @@
 
 - жалобы на проекты, комментарии, объявления и отклики;
 - роли гостя, участника, модератора, организатора событий и поддержки с раздельными правами;
-- CSRF-защита форм, экранирование пользовательского текста и ограничение изображений 5 МБ;
-- согласие при регистрации и страница-заготовка политики обработки данных.
+- CSRF-защита форм, экранирование пользовательского текста, CSP с nonce, whitelist форматов (PNG/JPEG/WebP/GIF) и ограничение изображений 5 МБ / 25 Мп;
+- согласие на обработку и распространение данных по 152-ФЗ (ст. 10.1), возрастной барьер по ГК РФ (ст. 26/28) и страница политики обработки данных (`/privacy/`).
 
 ## Скриншоты
 
@@ -71,17 +71,17 @@ SQLite, встроенная система тестов Django.
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
+python manage.py migrate --settings=config.settings_dev
+python manage.py runserver --settings=config.settings_dev
 ```
 
-Откройте <http://127.0.0.1:8000/>. Если виртуальное окружение уже создано,
-достаточно активировать его и запустить `python manage.py runserver`.
+Откройте <http://127.0.0.1:8000/>. В режиме `config.settings_dev` включаются `DEBUG=True` и `ALLOWED_HOSTS=localhost,127.0.0.1`
+(базовые настройки `config.settings` по умолчанию используют `DEBUG=False` и требуют `DJANGO_SECRET_KEY` для запуска сервера).
 Команды можно выполнять без активации окружения:
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py migrate
-.\.venv\Scripts\python.exe manage.py runserver
+.\.venv\Scripts\python.exe manage.py migrate --settings=config.settings_dev
+.\.venv\Scripts\python.exe manage.py runserver --settings=config.settings_dev
 ```
 
 ## Демонстрационные данные
@@ -90,7 +90,7 @@ python manage.py runserver
 комментарии, объявления, отклики, события и жалобу:
 
 ```powershell
-python manage.py seed_demo
+python manage.py seed_demo --settings=config.settings_dev
 ```
 
 Команда попросит подтвердить запуск словом `yes`. Пароль для аккаунтов `demo_*`
@@ -111,7 +111,7 @@ python manage.py seed_demo
 Чтобы удалить демонстрационные материалы, запустите:
 
 ```powershell
-python manage.py seed_demo --reset
+python manage.py seed_demo --reset --settings=config.settings_dev
 ```
 
 Подтвердите действие словом `yes`. Сброс удаляет демо-пользователей с префиксом
@@ -203,11 +203,12 @@ python manage.py backup --output "D:\Backups\IT Portal" --keep 12
   (сброс забытого пароля выполняют сотрудники с ролью «Поддержка» через одноразовый
   короткоживущий токен в кэше). При задании `DJANGO_EMAIL_HOST` (и `DJANGO_EMAIL_PORT`,
   `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_DEFAULT_FROM_EMAIL`)
-  включается SMTP и подтверждение email при регистрации (`DJANGO_REQUIRE_EMAIL_VERIFICATION=1`).
-- **Антиабуз и прокси**: лимиты входа/регистрации поддерживают общий кэш в продакшне
+  включается SMTP и подтверждение email по одноразовому хешированному токену
+  (`DJANGO_REQUIRE_EMAIL_VERIFICATION=1`) с повторной отправкой на `/accounts/verify-email/resend/`.
+- **Антиабуз и прокси**: лимиты входа/регистрации/админки поддерживают общий кэш в продакшне
   (`DJANGO_REDIS_URL` для Redis или `DJANGO_DB_CACHE=1` после `python manage.py createcachetable`),
-  учитывают доверенные прокси (`DJANGO_TRUSTED_PROXY_IPS`), ограничивают перебор по IP и аккаунту
-  и включают защитный пример (CAPTCHA) после серии неудачных попыток входа.
+  учитывают доверенные прокси (`DJANGO_TRUSTED_PROXY_IPS`, обязательно укажите IP вашего reverse-proxy
+  в Docker-сети или `127.0.0.1` при локальном прокси) и включают CAPTCHA после серии неудач.
 - **Чат команд** использует лёгкий AJAX-опрос (`?after=<id>`) каждые 5 секунд; при
   работе на SQLite комфортная нагрузка — до 30–50 одновременно открытых вкладок чата
   (для большего онлайна рекомендуется PostgreSQL и SSE/WebSockets).

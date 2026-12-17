@@ -27,8 +27,13 @@ class Profile(models.Model):
     allow_comments = models.BooleanField('Разрешить комментарии в моём профиле', default=True)
     show_school_city = models.BooleanField('Показывать школу и город участникам', default=False)
     show_bio = models.BooleanField('Показывать интересы и «о себе»', default=False)
-    show_portfolio = models.BooleanField('Показывать мини-портфолио', default=True)
-    show_wall = models.BooleanField('Показывать стену комментариев', default=True)
+    show_portfolio = models.BooleanField('Показывать мини-портфолио', default=False)
+    show_wall = models.BooleanField('Показывать стену комментариев', default=False)
+    show_event_attendance = models.BooleanField(
+        'Показывать меня в списках участников событий',
+        default=False,
+    )
+    email_verified = models.BooleanField('Email подтверждён', default=False)
     birth_year = models.PositiveSmallIntegerField(
         'Год рождения',
         null=True,
@@ -38,6 +43,26 @@ class Profile(models.Model):
     guardian_consent = models.BooleanField(
         'Согласие родителя / законного представителя',
         default=False,
+    )
+    consent_given_at = models.DateTimeField(
+        'Дата согласия на обработку ПДн',
+        null=True,
+        blank=True,
+    )
+    guardian_consent_at = models.DateTimeField(
+        'Дата согласия законного представителя',
+        null=True,
+        blank=True,
+    )
+    distribution_consent_at = models.DateTimeField(
+        'Дата согласия на распространение ПДн (ст. 10.1)',
+        null=True,
+        blank=True,
+    )
+    policy_version = models.CharField(
+        'Редакция политики ПДн',
+        max_length=20,
+        blank=True,
     )
     avatar = models.ImageField(
         "Аватар",
@@ -170,3 +195,26 @@ class ProfileComment(models.Model):
 
     def __str__(self):
         return f'{self.author.username} -> {self.owner.username}: {self.text[:30]}'
+
+
+class EmailVerificationToken(models.Model):
+    """Одноразовый хешированный токен подтверждения email."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="email_verification_tokens",
+        verbose_name="Пользователь",
+    )
+    token_hash = models.CharField("Хеш токена (SHA-256)", max_length=64, unique=True)
+    email = models.EmailField("Подтверждаемый email")
+    expires_at = models.DateTimeField("Истекает")
+    used_at = models.DateTimeField("Использован", null=True, blank=True)
+    created_at = models.DateTimeField("Создан", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Токен подтверждения email"
+        verbose_name_plural = "Токены подтверждения email"
+
+    def __str__(self):
+        return f"{self.user.username} ({self.expires_at:%Y-%m-%d %H:%M})"

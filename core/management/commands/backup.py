@@ -73,6 +73,18 @@ def prune_old_backups(folder, keep):
     return len(old_archives)
 
 
+def _ensure_safe_output_dir(output_dir):
+    resolved = Path(output_dir).resolve()
+    for forbidden_root in (settings.MEDIA_ROOT, settings.STATIC_ROOT):
+        if not forbidden_root:
+            continue
+        forbidden = Path(forbidden_root).resolve()
+        if resolved == forbidden or resolved.is_relative_to(forbidden):
+            raise CommandError(
+                "Нельзя сохранять резервные копии внутри MEDIA_ROOT или STATIC_ROOT."
+            )
+
+
 class Command(BaseCommand):
     help = "Создаёт резервную копию SQLite и папки media в zip-архиве."
 
@@ -80,7 +92,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--output",
             default=str(settings.BASE_DIR / "backups"),
-            help="Папка для архивов.",
+            help="Папка для архивов (вне media/ и static/).",
         )
         parser.add_argument(
             "--keep",
@@ -97,6 +109,8 @@ class Command(BaseCommand):
             )
         if options["keep"] < 1:
             raise CommandError("--keep должен быть не меньше 1.")
+
+        _ensure_safe_output_dir(options["output"])
 
         db_path = Path(database["NAME"])
         if not db_path.is_file():

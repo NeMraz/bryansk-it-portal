@@ -22,18 +22,18 @@ def profile_stats(owner):
         ).count(),
     }
 
-    # Достижения: (значок, название)
+    # Достижения: (ключ SVG-иконки, название)
     badges = []
     if stats['teams'] >= 1:
-        badges.append(('🤝', 'Командный игрок'))
+        badges.append(('handshake', 'Командный игрок'))
     if stats['projects'] >= 1:
-        badges.append(('🚀', 'Первый проект'))
+        badges.append(('rocket', 'Первый проект'))
     if stats['projects'] >= 3:
-        badges.append(('🏆', 'Автор трёх проектов'))
+        badges.append(('trophy', 'Автор трёх проектов'))
     if stats['votes_received'] >= 10:
-        badges.append(('⭐', 'Любимец публики: 10 голосов'))
+        badges.append(('star', 'Любимец публики: 10 голосов'))
     if stats['comments_written'] >= 10:
-        badges.append(('💬', 'Активный комментатор'))
+        badges.append(('chat', 'Активный комментатор'))
     if stats['skills'] >= 5:
-        badges.append(('🧠', 'Разносторонний: 5 навыков'))
+        badges.append(('cpu', 'Разносторонний: 5 навыков'))
     return stats, badges

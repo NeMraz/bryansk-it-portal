@@ -1,5 +1,8 @@
+import hashlib
 import json
 import secrets
+import smtplib
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib import messages
@@ -12,7 +15,6 @@ from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
 from django.core.paginator import Paginator
-from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import Http404, HttpResponse
@@ -26,15 +28,17 @@ from django.views.decorators.http import require_POST
 from core.decorators import perm_required
 from core.editing import EDIT_WINDOW_MINUTES, can_edit, mark_editable
 from core.images import delete_stored_file
-from core.models import AuditLog
+from core.models import AuditLog, Report
 from core.notifications import notify
 from core.roles import MANAGE_EVENTS, MODERATE, RESET_PASSWORDS, is_mentor
 from core.throttle import cache_count, client_ip, hit_rate_limit, too_many
 from portfolio.models import Project, ProjectMember, Vote
 
 from .forms import (DeleteAccountForm, PortfolioItemForm, ProfileForm,
-                    RegisterForm, SkillForm, WallCommentForm)
-from .models import PortfolioItem, Profile, ProfileComment, Skill, UserSkill
+                    RegisterForm, ResendVerificationForm, SkillForm,
+                    WallCommentForm)
+from .models import (EmailVerificationToken, PortfolioItem, Profile,
+                     ProfileComment, Skill, UserSkill)
 from .stats import profile_stats
 
 
@@ -92,11 +96,11 @@ class ThrottledLoginView(auth_views.LoginView):
             f"login-acct:{uname}" if uname else "",
         )
 
-    def _is_locked(self, ip_key, user_key, acct_key):
+    def _is_locked(self, ip_key, user_key):
+        # Не блокируем по одному только username (иначе возможен DoS чужого аккаунта)
         return (
             cache_count(ip_key) >= 25
             or (user_key and cache_count(user_key) >= 8)
-            or (acct_key and cache_count(acct_key) >= 12)
         )
 
     def _needs_captcha(self, request):
@@ -127,6 +131,17 @@ class ThrottledLoginView(auth_views.LoginView):
             hit_rate_limit(user_key, limit=8, window_seconds=300)
         if acct_key:
             hit_rate_limit(acct_key, limit=12, window_seconds=300)
+            if cache_count(acct_key) >= 6:
+                uname = (request.POST.get("username") or "").strip()[:150]
+                alert_key = f"login-alert:{uname.lower()}"
+                if not hit_rate_limit(alert_key, limit=1, window_seconds=900):
+                    target = User.objects.filter(username__iexact=uname, is_active=True).first()
+                    if target is not None:
+                        notify(
+                            target,
+                            "Зафиксирована серия неудачных попыток входа в ваш аккаунт. Проверьте надёжность пароля.",
+                            reverse("accounts:password_change"),
+                        )
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -135,8 +150,8 @@ class ThrottledLoginView(auth_views.LoginView):
         return ctx
 
     def post(self, request, *args, **kwargs):
-        ip_key, user_key, acct_key = self._keys(request)
-        if self._is_locked(ip_key, user_key, acct_key):
+        ip_key, user_key, _ = self._keys(request)
+        if self._is_locked(ip_key, user_key):
             form = self.get_form()
             form.add_error(None, "Слишком много попыток входа. Подождите 5 минут.")
             return self.render_to_response(self.get_context_data(form=form), status=429)
@@ -169,6 +184,33 @@ class ThrottledLoginView(auth_views.LoginView):
         return super().form_valid(form)
 
 
+def _issue_and_send_verification(request, user):
+    """Создаёт одноразовый хешированный токен и отправляет письмо подтверждения."""
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    EmailVerificationToken.objects.filter(
+        user=user,
+        used_at__isnull=True,
+    ).delete()
+    EmailVerificationToken.objects.create(
+        user=user,
+        token_hash=token_hash,
+        email=user.email,
+        expires_at=timezone.now() + timedelta(hours=2),
+    )
+    verify_url = request.build_absolute_uri(
+        reverse("accounts:verify_email", args=[raw_token])
+    )
+    send_mail(
+        "Подтверждение регистрации на платформе «IT-Брянск»",
+        f"Здравствуйте, {user.username}!\n\n"
+        f"Подтвердите аккаунт по одноразовой ссылке (действует 2 часа):\n{verify_url}\n",
+        settings.DEFAULT_FROM_EMAIL,
+        [user.email],
+        fail_silently=False,
+    )
+
+
 def register(request):
     """Зарегистрировать пользователя с возрастной проверкой, антиспамом и подтверждением email (при SMTP)."""
     if request.method == "POST":
@@ -182,30 +224,32 @@ def register(request):
         form = RegisterForm(request.POST)
         if form.is_valid():
             require_email = getattr(settings, "EMAIL_VERIFICATION_REQUIRED", False)
-            user = form.save(commit=False)
+            now = timezone.now()
+            guardian_ok = bool(form.cleaned_data.get("guardian_consent"))
+            try:
+                with transaction.atomic():
+                    user = form.save(commit=False)
+                    if require_email and user.email:
+                        user.is_active = False
+                    user.save()
+                    Profile.objects.create(
+                        user=user,
+                        birth_year=form.cleaned_data.get("birth_year"),
+                        guardian_consent=guardian_ok,
+                        consent_given_at=now,
+                        guardian_consent_at=now if guardian_ok else None,
+                        policy_version=getattr(settings, "PRIVACY_POLICY_VERSION", ""),
+                    )
+                    if require_email and user.email:
+                        _issue_and_send_verification(request, user)
+            except (OSError, smtplib.SMTPException):
+                form.add_error(
+                    None,
+                    "Не удалось отправить письмо подтверждения. Попробуйте позже или обратитесь к администратору.",
+                )
+                return render(request, "accounts/register.html", {"form": form}, status=503)
+
             if require_email and user.email:
-                user.is_active = False
-            user.save()
-            Profile.objects.create(
-                user=user,
-                birth_year=form.cleaned_data.get("birth_year"),
-                guardian_consent=bool(form.cleaned_data.get("guardian_consent")),
-            )
-            if require_email and user.email:
-                token = TimestampSigner(salt="accounts.verify_email").sign(
-                    f"{user.pk}:{user.email}"
-                )
-                verify_url = request.build_absolute_uri(
-                    reverse("accounts:verify_email", args=[token])
-                )
-                send_mail(
-                    "Подтверждение регистрации на платформе «IT-Брянск»",
-                    f"Здравствуйте, {user.username}!\n\n"
-                    f"Подтвердите аккаунт по ссылке (действует 24 часа):\n{verify_url}\n",
-                    settings.DEFAULT_FROM_EMAIL,
-                    [user.email],
-                    fail_silently=False,
-                )
                 messages.success(
                     request,
                     "Письмо для подтверждения регистрации отправлено на указанный email.",
@@ -218,23 +262,82 @@ def register(request):
     return render(request, "accounts/register.html", {"form": form})
 
 
+@never_cache
+def resend_verification(request):
+    """Повторная отправка письма подтверждения без раскрытия наличия email в БД."""
+    if request.method == "POST":
+        ip = client_ip(request)
+        if hit_rate_limit(f"resend-ip:{ip}", limit=3, window_seconds=900):
+            form = ResendVerificationForm(request.POST)
+            form.add_error(None, "Слишком много запросов. Повторите через 15 минут.")
+            return render(request, "accounts/resend_verification.html", {"form": form}, status=429)
+        form = ResendVerificationForm(request.POST)
+        if form.is_valid():
+            email = form.cleaned_data["email"]
+            if not hit_rate_limit(f"resend-mail:{email}", limit=2, window_seconds=900):
+                target = (
+                    User.objects.select_related("profile")
+                    .filter(email__iexact=email, is_active=False)
+                    .first()
+                )
+                if target is not None and not getattr(target.profile, "email_verified", False):
+                    try:
+                        with transaction.atomic():
+                            _issue_and_send_verification(request, target)
+                    except (OSError, smtplib.SMTPException):
+                        pass
+            messages.success(
+                request,
+                "Если учётная запись с этим адресом ожидает подтверждения, письмо отправлено повторно.",
+            )
+            return redirect("accounts:login")
+    else:
+        form = ResendVerificationForm()
+    return render(request, "accounts/resend_verification.html", {"form": form})
+
+
+@never_cache
 def verify_email(request, token):
-    """Активирует аккаунт по одноразовой подписанной ссылке из письма."""
-    signer = TimestampSigner(salt="accounts.verify_email")
-    try:
-        payload = signer.unsign(token, max_age=86400)
-        uid_str, email = payload.split(":", 1)
-        user = User.objects.get(pk=int(uid_str), email=email)
-    except (BadSignature, SignatureExpired, ValueError, User.DoesNotExist):
+    """Активирует аккаунт по одноразовой хешированной ссылке (без автовхода)."""
+    raw = (token or "").strip()
+    if not raw or len(raw) > 256:
         messages.error(request, "Ссылка подтверждения недействительна или устарела.")
         return redirect("accounts:login")
 
-    if not user.is_active:
-        user.is_active = True
-        user.save(update_fields=["is_active"])
-    login(request, user)
-    messages.success(request, "Email подтверждён, добро пожаловать!")
-    return redirect("accounts:profile", user_id=user.id)
+    token_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    now = timezone.now()
+    with transaction.atomic():
+        token_obj = (
+            EmailVerificationToken.objects.select_for_update()
+            .select_related("user")
+            .filter(
+                token_hash=token_hash,
+                used_at__isnull=True,
+                expires_at__gt=now,
+            )
+            .first()
+        )
+        if (
+            token_obj is None
+            or not token_obj.user.email
+            or token_obj.email.lower() != token_obj.user.email.lower()
+        ):
+            messages.error(request, "Ссылка подтверждения недействительна или устарела.")
+            return redirect("accounts:login")
+
+        token_obj.used_at = now
+        token_obj.save(update_fields=["used_at"])
+        user = token_obj.user
+        if not user.is_active:
+            user.is_active = True
+            user.save(update_fields=["is_active"])
+        Profile.objects.filter(user=user).update(email_verified=True)
+
+    messages.success(
+        request,
+        "Email подтверждён. Теперь войдите в аккаунт с помощью вашего пароля.",
+    )
+    return redirect("accounts:login")
 
 
 def profile_detail(request, user_id):
@@ -245,10 +348,17 @@ def profile_detail(request, user_id):
         raise Http404
     profile, _ = Profile.objects.get_or_create(user=owner)
     is_owner = request.user.is_authenticated and request.user == owner
-    can_view_school_city = is_owner or is_mod or (profile.show_school_city and request.user.is_authenticated)
-    can_view_bio = is_owner or is_mod or profile.show_bio
-    can_view_portfolio = is_owner or is_mod or profile.show_portfolio
-    can_view_wall = is_owner or is_mod or profile.show_wall
+    has_dist_consent = bool(profile.distribution_consent_at)
+    can_view_school_city = is_owner or is_mod or (
+        has_dist_consent and profile.show_school_city and request.user.is_authenticated
+    )
+    can_view_bio = is_owner or is_mod or (
+        has_dist_consent and profile.show_bio and request.user.is_authenticated
+    )
+    can_view_portfolio = is_owner or is_mod or (has_dist_consent and profile.show_portfolio)
+    can_view_wall = is_owner or is_mod or (
+        has_dist_consent and profile.show_wall and request.user.is_authenticated
+    )
 
     projects = (
         Project.objects
@@ -345,7 +455,19 @@ def profile_edit(request):
         old_storage = profile.avatar.storage if profile.avatar else None
         form = ProfileForm(request.POST, request.FILES, instance=profile)
         if form.is_valid():
-            updated = form.save()
+            updated = form.save(commit=False)
+            has_public_consent = (
+                updated.show_school_city
+                or updated.show_bio
+                or updated.show_portfolio
+                or updated.show_wall
+                or updated.show_event_attendance
+            )
+            if has_public_consent:
+                updated.distribution_consent_at = timezone.now()
+            else:
+                updated.distribution_consent_at = None
+            updated.save()
             new_avatar_name = updated.avatar.name if updated.avatar else ""
             if old_avatar_name and old_avatar_name != new_avatar_name:
                 delete_stored_file(old_storage, old_avatar_name)
@@ -648,11 +770,17 @@ def data_export(request):
             "about": profile.about,
             "birth_year": profile.birth_year,
             "guardian_consent": profile.guardian_consent,
+            "consent_given_at": profile.consent_given_at.isoformat() if profile.consent_given_at else None,
+            "guardian_consent_at": profile.guardian_consent_at.isoformat() if profile.guardian_consent_at else None,
+            "distribution_consent_at": profile.distribution_consent_at.isoformat() if profile.distribution_consent_at else None,
+            "policy_version": profile.policy_version,
+            "email_verified": profile.email_verified,
             "allow_comments": profile.allow_comments,
             "show_school_city": profile.show_school_city,
             "show_bio": profile.show_bio,
             "show_portfolio": profile.show_portfolio,
             "show_wall": profile.show_wall,
+            "show_event_attendance": profile.show_event_attendance,
         },
         "skills": [
             {"skill": us.skill.name, "level": us.get_level_display()}
@@ -679,6 +807,15 @@ def data_export(request):
             }
             for p in user.projects.all()
         ],
+        "team_memberships": [
+            {
+                "project_id": pm.project_id,
+                "status": pm.status,
+                "message": pm.message,
+                "created_at": pm.created_at.isoformat(),
+            }
+            for pm in user.project_memberships.all()
+        ],
         "team_posts": [
             {
                 "id": tp.pk,
@@ -690,6 +827,52 @@ def data_export(request):
             }
             for tp in user.team_posts.all()
         ],
+        "team_responses": [
+            {
+                "post_id": tr.post_id,
+                "message": tr.message,
+                "created_at": tr.created_at.isoformat(),
+            }
+            for tr in user.team_responses.all()
+        ],
+        "chat_messages": [
+            {
+                "project_id": cm.project_id,
+                "text": cm.text,
+                "created_at": cm.created_at.isoformat(),
+                "deleted_at": cm.deleted_at.isoformat() if cm.deleted_at else None,
+            }
+            for cm in user.chat_messages.all()
+        ],
+        "project_updates": [
+            {
+                "project_id": upd.project_id,
+                "title": upd.title,
+                "body": upd.body,
+                "created_at": upd.created_at.isoformat(),
+            }
+            for upd in user.project_updates.all()
+        ],
+        "board_tasks": [
+            {
+                "project_id": bt.project_id,
+                "title": bt.title,
+                "details": bt.details,
+                "column": bt.column,
+                "created_at": bt.created_at.isoformat(),
+            }
+            for bt in user.created_board_tasks.all()
+        ],
+        "mentor_reviews": [
+            {
+                "project_id": mr.project_id,
+                "summary": mr.summary,
+                "strengths": mr.strengths,
+                "recommendations": mr.recommendations,
+                "created_at": mr.created_at.isoformat(),
+            }
+            for mr in user.mentor_reviews.all()
+        ],
         "comments": [
             {"project_id": c.project_id, "text": c.text, "created_at": c.created_at.isoformat()}
             for c in user.comments.all()
@@ -698,9 +881,25 @@ def data_export(request):
             {"owner_id": wc.owner_id, "text": wc.text, "created_at": wc.created_at.isoformat()}
             for wc in user.written_wall_comments.all()
         ],
+        "votes": [v.project_id for v in user.votes.all()],
+        "favorites": [f.project_id for f in user.favorites.all()],
         "event_attendances": [
             {"event_id": ea.event_id, "event": ea.event.title}
             for ea in user.event_attendances.select_related("event")
+        ],
+        "notifications": [
+            {"text": n.text, "is_read": n.is_read, "created_at": n.created_at.isoformat()}
+            for n in user.notifications.all()
+        ],
+        "reports": [
+            {
+                "kind": r.kind,
+                "object_id": r.object_id,
+                "reason": r.reason,
+                "details": r.details,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in user.reports.all()
         ],
     }
     resp = HttpResponse(
@@ -717,20 +916,35 @@ def delete_account(request):
     form = DeleteAccountForm(request.POST or None, user=request.user)
     if request.method == "POST" and form.is_valid():
         user = request.user
+        uid = user.pk
+        username = user.username
         profile = Profile.objects.filter(user=user).first()
+        files_to_delete = []
         if profile and profile.avatar:
-            delete_stored_file(profile.avatar.storage, profile.avatar.name)
+            files_to_delete.append((profile.avatar.storage, profile.avatar.name))
         for proj in user.projects.all():
             if proj.image:
-                delete_stored_file(proj.image.storage, proj.image.name)
+                files_to_delete.append((proj.image.storage, proj.image.name))
             for upd in proj.updates.all():
                 if upd.image:
-                    delete_stored_file(upd.image.storage, upd.image.name)
+                    files_to_delete.append((upd.image.storage, upd.image.name))
         for upd in user.project_updates.all():
             if upd.image:
-                delete_stored_file(upd.image.storage, upd.image.name)
+                files_to_delete.append((upd.image.storage, upd.image.name))
+
+        with transaction.atomic():
+            if profile:
+                Report.objects.filter(
+                    kind=Report.Kind.PROFILE, object_id=profile.pk
+                ).delete()
+            AuditLog.objects.filter(target=username).update(
+                target=f"deleted-user-{uid}"
+            )
+            user.delete()
+
+        for storage, name in files_to_delete:
+            delete_stored_file(storage, name)
         logout(request)
-        user.delete()
         messages.info(request, "Ваш аккаунт и все личные данные удалены.")
         return redirect("home")
     return render(request, "accounts/delete_account.html", {"form": form})

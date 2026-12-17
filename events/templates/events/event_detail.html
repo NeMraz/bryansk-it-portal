@@ -72,7 +72,7 @@
               <form method="post" action="{% url 'events:attend' event.pk %}" class="inline-form">
                 {% csrf_token %}
                 {% if user_attending %}
-                  <button type="submit" class="btn btn-sm">✓ Вы идёте (отменить)</button>
+                  <button type="submit" class="btn btn-sm"><svg class="ui-ico" aria-hidden="true"><use href="#ico-check"></use></svg><span>Вы идёте (отменить)</span></button>
                 {% else %}
                   <button type="submit" class="btn btn-sm">Пойду</button>
                 {% endif %}
@@ -91,7 +91,7 @@
             {% endif %}
           </div>
 
-          {% if attendees %}
+          {% if user.is_authenticated and attendees %}
             <div style="margin-top:14px;">
               <span class="mono-kicker" style="margin-bottom:6px;">СОБИРАЮТСЯ ПОЙТИ</span>
               <div class="sg-ins-users">

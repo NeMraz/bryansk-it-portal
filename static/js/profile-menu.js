@@ -186,7 +186,11 @@
       document.body.classList.toggle("psys-scroll-locked", expanded);
       radarExpandBtn.setAttribute("aria-pressed", expanded ? "true" : "false");
       radarExpandBtn.classList.toggle("is-active", expanded);
-      radarExpandBtn.textContent = expanded ? "✕ Свернуть" : "⤢ Развернуть";
+      if (window.IT32UiIcon) {
+        window.IT32UiIcon.setContent(radarExpandBtn, expanded ? "close" : "expand", expanded ? "Свернуть" : "Развернуть");
+      } else {
+        radarExpandBtn.textContent = expanded ? "Свернуть" : "Развернуть";
+      }
     }
     radarExpandBtn.addEventListener("click", function () {
       setRadarExpanded(!radarCard.classList.contains("is-expanded"));

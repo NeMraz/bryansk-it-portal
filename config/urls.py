@@ -4,7 +4,8 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
-from django.views.generic import TemplateView
+
+from core import views as core_views
 
 admin_url = os.environ.get("DJANGO_ADMIN_URL", "admin/").strip("/")
 if not admin_url or any(part in {".", ".."} for part in admin_url.split("/")):
@@ -23,7 +24,7 @@ urlpatterns = [
     ),
     path(
         "privacy/",
-        TemplateView.as_view(template_name="core/privacy.html"),
+        core_views.privacy,
         name="privacy",
     ),
 ]

@@ -21,8 +21,8 @@
         <div class="about-hero-actions">
             <a href="{% url 'portfolio:list' %}" class="btn">Смотреть проекты</a>
             <a href="{% url 'team_board:list' %}" class="about-btn-dark">Найти команду</a>
-            <button type="button" class="about-btn-dark" id="about-ping-btn">📡 Послать сигнал</button>
-            <button type="button" class="about-btn-dark" id="about-dino-btn">🦖 Космо-динозавр</button>
+            <button type="button" class="about-btn-dark" id="about-ping-btn"><svg class="ui-ico" aria-hidden="true"><use href="#ico-signal"></use></svg><span>Послать сигнал</span></button>
+            <button type="button" class="about-btn-dark" id="about-dino-btn"><svg class="ui-ico" aria-hidden="true"><use href="#ico-dino"></use></svg><span>Космо-динозавр</span></button>
         </div>
         <p class="about-ping-readout" id="about-ping-readout" role="status" aria-live="polite">
             STATUS // Сектор готов к работе · нажмите «Послать сигнал» или переключите терминал справа
@@ -35,7 +35,7 @@
                 <span></span><span></span><span></span>
             </div>
             <span class="about-terminal-title">MISSION_CORE.SH</span>
-            <button type="button" class="about-radar-toggle" id="about-radar-toggle">⏸ Радар</button>
+            <button type="button" class="about-radar-toggle" id="about-radar-toggle"><svg class="ui-ico" aria-hidden="true"><use href="#ico-pause"></use></svg><span>Радар</span></button>
         </div>
 
         <div class="about-radar-stage">
@@ -100,42 +100,42 @@
 
     <div class="about-bento-grid">
         <article class="about-bento-card" data-about-reveal data-tilt-card>
-            <div class="about-bento-ico">◈</div>
+            <div class="about-bento-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-folder"></use></svg></div>
             <h3>Портфолио и Devlog</h3>
             <p>Выкладывайте проекты от идеи до релиза, ведите дневник разработки и прикрепляйте рабочие прототипы и репозитории.</p>
             <a href="{% url 'portfolio:list' %}" class="about-bento-link">Открыть проекты →</a>
         </article>
 
         <article class="about-bento-card" data-about-reveal data-tilt-card>
-            <div class="about-bento-ico">◎</div>
+            <div class="about-bento-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-handshake"></use></svg></div>
             <h3>Поиск команды по навыкам</h3>
             <p>Звёздная система объявлений подбирает роли по вашему профилю, а заявки и отклики соединяют участников за пару кликов.</p>
             <a href="{% url 'team_board:list' %}" class="about-bento-link">Перейти к командам →</a>
         </article>
 
         <article class="about-bento-card" data-about-reveal data-tilt-card>
-            <div class="about-bento-ico">▦</div>
+            <div class="about-bento-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-kanban"></use></svg></div>
             <h3>Канбан, чат и роли</h3>
             <p>После публикации проекта команде открываются общий чат, гибкая система ролей и канбан-доска с переносом задач прямо в devlog.</p>
             <a href="{% url 'home' %}" class="about-bento-link">Как это работает →</a>
         </article>
 
         <article class="about-bento-card" data-about-reveal data-tilt-card>
-            <div class="about-bento-ico">✦</div>
+            <div class="about-bento-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-calendar"></use></svg></div>
             <h3>Афиша Брянской области</h3>
             <p>Хакатоны, мастер-классы, олимпиады и конкурсы региона с отметкой участия и привязкой будущих команд прямо к событию.</p>
             <a href="{% url 'events:list' %}" class="about-bento-link">Смотреть афишу →</a>
         </article>
 
         <article class="about-bento-card" data-about-reveal data-tilt-card>
-            <div class="about-bento-ico">⌖</div>
+            <div class="about-bento-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-map"></use></svg></div>
             <h3>Атлас школ и наставники</h3>
             <p>Открытая карта активности школ Брянщины без лишних личных данных: видны проекты, участники и отзывы наставников.</p>
             <a href="{% url 'schools' %}" class="about-bento-link">Открыть атлас →</a>
         </article>
 
         <article class="about-bento-card" data-about-reveal data-tilt-card>
-            <div class="about-bento-ico">⛨</div>
+            <div class="about-bento-ico" aria-hidden="true"><svg class="ui-ico"><use href="#ico-shield"></use></svg></div>
             <h3>Безопасная среда 152-ФЗ</h3>
             <p>Премодерация публикаций, автоматический фильтр личных телефонов и email, подтверждение родителя и экспорт своих данных.</p>
             <a href="{% url 'privacy' %}" class="about-bento-link">Политика данных →</a>

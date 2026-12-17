@@ -49,7 +49,7 @@
           {% if item.deletable %}
             <button type="submit" name="action" value="delete"
                     class="btn btn-outline"
-                    onclick="return confirm('Удалить материал?');">Удалить материал</button>
+                    data-confirm="Удалить материал?">Удалить материал</button>
           {% endif %}
         {% endif %}
         <button type="submit" name="action" value="resolve" class="btn">Рассмотрена</button>

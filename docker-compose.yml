@@ -5,14 +5,27 @@ services:
       dockerfile: Dockerfile
     image: it-bryansk:latest
     ports:
-      - "8000:8000"
+      # Наружу открыт только localhost; внешний reverse-proxy (Nginx/Caddy) завершает TLS.
+      # Если прокси работает в отдельном контейнере, укажите его IP в DJANGO_TRUSTED_PROXY_IPS.
+      - "127.0.0.1:8000:8000"
     environment:
+      DJANGO_SETTINGS_MODULE: "config.settings_prod"
       DJANGO_DEBUG: "0"
-      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:-change-me-in-production-to-a-long-random-50-char-key}"
+      DJANGO_HTTPS: "1"
+      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY (min 50 random chars)}"
       DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      DJANGO_CSRF_TRUSTED_ORIGINS: "${DJANGO_CSRF_TRUSTED_ORIGINS:-}"
+      DJANGO_TRUSTED_PROXY_IPS: "${DJANGO_TRUSTED_PROXY_IPS:-127.0.0.1}"
+      DJANGO_ADMIN_URL: "${DJANGO_ADMIN_URL:?Set custom DJANGO_ADMIN_URL}"
       DJANGO_DB_PATH: "/app/data/db.sqlite3"
       DJANGO_DB_CACHE: "1"
       DJANGO_CHAT_ENABLED: "${DJANGO_CHAT_ENABLED:-0}"
+      # Подключите SMTP для реального подтверждения email при регистрации (и эндпоинта resend)
+      DJANGO_EMAIL_HOST: "${DJANGO_EMAIL_HOST:-}"
+      DJANGO_EMAIL_PORT: "${DJANGO_EMAIL_PORT:-587}"
+      DJANGO_EMAIL_HOST_USER: "${DJANGO_EMAIL_HOST_USER:-}"
+      DJANGO_EMAIL_HOST_PASSWORD: "${DJANGO_EMAIL_HOST_PASSWORD:-}"
+      DJANGO_DEFAULT_FROM_EMAIL: "${DJANGO_DEFAULT_FROM_EMAIL:-noreply@it-bryansk.local}"
     volumes:
       - app_data:/app/data
       - app_media:/app/media

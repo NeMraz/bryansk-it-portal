@@ -14,7 +14,7 @@
       <div class="btn-group">
         <a href="{% url 'accounts:portfolio_edit' item.pk %}" class="btn btn-outline btn-sm">Изменить</a>
         <form method="post" action="{% url 'accounts:portfolio_delete' item.pk %}" style="display:inline"
-              onsubmit="return confirm('Удалить запись?');">
+              data-confirm="Удалить запись?">
           {% csrf_token %}
           <button type="submit" class="btn btn-outline btn-sm">Удалить</button>
         </form>

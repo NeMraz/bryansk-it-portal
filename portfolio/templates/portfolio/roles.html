@@ -22,7 +22,7 @@
         <a href="{% url 'portfolio:role_edit' project.pk role.pk %}" class="btn btn-outline btn-sm">Изменить</a>
         {% if not role.is_default %}
           <form method="post" action="{% url 'portfolio:role_delete' project.pk role.pk %}" style="display:inline"
-                onsubmit="return confirm('Удалить роль?');">
+                data-confirm="Удалить роль?">
             {% csrf_token %}
             <button type="submit" class="btn btn-outline btn-sm">Удалить</button>
           </form>

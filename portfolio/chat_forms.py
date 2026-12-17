@@ -1,10 +1,14 @@
 from django import forms
 
+from core.validators import NoContactsFormMixin
+
 from .models import ChatMessage, TeamRole
 
 
-class ChatMessageForm(forms.ModelForm):
+class ChatMessageForm(NoContactsFormMixin, forms.ModelForm):
     """Форма сообщения в чате."""
+
+    no_contact_fields = ('text',)
 
     class Meta:
         model = ChatMessage
@@ -15,8 +19,10 @@ class ChatMessageForm(forms.ModelForm):
         }
 
 
-class TeamRoleForm(forms.ModelForm):
+class TeamRoleForm(NoContactsFormMixin, forms.ModelForm):
     """Форма роли: название и разрешения."""
+
+    no_contact_fields = ('name',)
 
     class Meta:
         model = TeamRole

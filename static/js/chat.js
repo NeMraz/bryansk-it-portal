@@ -97,7 +97,11 @@
       pinTag = document.createElement("span");
       pinTag.className = "chat-pin-tag";
       pinTag.title = "Закреплено";
-      pinTag.textContent = "📌";
+      if (window.IT32UiIcon) {
+        pinTag.appendChild(window.IT32UiIcon.create("pin"));
+      } else {
+        pinTag.textContent = "Закреплено";
+      }
       head.appendChild(pinTag);
     } else if (!isPinned && pinTag) {
       pinTag.remove();
@@ -112,13 +116,26 @@
     if (!pinnedItems.length) {
       pinnedStrip.hidden = true;
       pinnedStrip.removeAttribute("open");
-      if (pinnedTitle) pinnedTitle.textContent = "📌 ЗАКРЕПЛЕНО (0)";
+      if (pinnedTitle) {
+        if (window.IT32UiIcon) {
+          window.IT32UiIcon.setContent(pinnedTitle, "pin", "ЗАКРЕПЛЕНО (0)");
+        } else {
+          pinnedTitle.textContent = "ЗАКРЕПЛЕНО (0)";
+        }
+      }
       if (pinnedPreview) pinnedPreview.textContent = "";
       pinnedList.innerHTML = "";
       return;
     }
     pinnedStrip.hidden = false;
-    if (pinnedTitle) pinnedTitle.textContent = "📌 ЗАКРЕПЛЕНО (" + pinnedItems.length + ")";
+    if (pinnedTitle) {
+      var pinnedLabel = "ЗАКРЕПЛЕНО (" + pinnedItems.length + ")";
+      if (window.IT32UiIcon) {
+        window.IT32UiIcon.setContent(pinnedTitle, "pin", pinnedLabel);
+      } else {
+        pinnedTitle.textContent = pinnedLabel;
+      }
+    }
     if (pinnedPreview) {
       var first = pinnedItems[0];
       var previewText = (first.text || "").replace(/\s+/g, " ").trim();
@@ -278,7 +295,11 @@
       var pinTag = document.createElement("span");
       pinTag.className = "chat-pin-tag";
       pinTag.title = "Закреплено";
-      pinTag.textContent = "📌";
+      if (window.IT32UiIcon) {
+        pinTag.appendChild(window.IT32UiIcon.create("pin"));
+      } else {
+        pinTag.textContent = "Закреплено";
+      }
       head.appendChild(pinTag);
     }
     bubble.appendChild(head);

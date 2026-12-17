@@ -4,9 +4,13 @@ from django.core.exceptions import ValidationError
 
 MAX_IMAGE_SIZE = 5 * 1024 * 1024  # 5 MB
 
-# Телефон: 10+ цифр (с разделителями). Почта: name@domain.tld
+# Телефон: 10+ цифр (с разделителями). Почта: name@domain.tld. Прямые ссылки на мессенджеры.
 PHONE_RE = re.compile(r'(?:\+?\d[\s\-()]*){10,}')
 EMAIL_RE = re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+')
+MESSENGER_LINK_RE = re.compile(
+    r'(?:https?://)?(?:t\.me|telegram\.me|wa\.me|api\.whatsapp\.com|vk\.me|discord\.gg|discord\.com/invite)/\S+',
+    re.IGNORECASE,
+)
 
 
 def validate_image_size(file):
@@ -22,20 +26,27 @@ def validate_http_url(value):
 
 
 def has_personal_contacts(text):
-    """True, если в тексте похоже на номер телефона или адрес почты."""
-    return bool(text and (PHONE_RE.search(text) or EMAIL_RE.search(text)))
+    """True, если в тексте есть номер телефона, email или ссылка на личный мессенджер."""
+    return bool(
+        text
+        and (
+            PHONE_RE.search(text)
+            or EMAIL_RE.search(text)
+            or MESSENGER_LINK_RE.search(text)
+        )
+    )
 
 
 def validate_no_personal_contacts(value):
-    """Отклоняет публичный текст с номером телефона или адресом почты."""
+    """Отклоняет публичный текст с номером телефона, email или ссылкой на мессенджер."""
     if has_personal_contacts(value):
         raise ValidationError(
-            'Не указывайте номер телефона или адрес почты — личные контакты запрещены в публичных полях.'
+            'Не указывайте номер телефона, email или ссылку на мессенджер — личные контакты запрещены в публичных полях.'
         )
 
 
 class NoContactsFormMixin:
-    """Блокирует номера телефонов и email в перечисленных публичных текстовых полях формы."""
+    """Блокирует телефоны, email и ссылки на мессенджеры в публичных текстовых полях формы."""
 
     no_contact_fields = ()
 
@@ -46,6 +57,6 @@ class NoContactsFormMixin:
             if isinstance(val, str) and has_personal_contacts(val):
                 self.add_error(
                     field_name,
-                    'Не указывайте номер телефона или адрес почты — личные контакты запрещены в публичных полях.',
+                    'Не указывайте номер телефона, email или ссылку на мессенджер — личные контакты запрещены в публичных полях.',
                 )
         return cleaned

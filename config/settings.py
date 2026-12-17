@@ -1,17 +1,58 @@
 import os
+import secrets
+import sys
 from importlib.util import find_spec
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key")
-DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
-ALLOWED_HOSTS = [
-    host for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if host
-]
+_IS_TEST = "test" in sys.argv
+_SAFE_CLI_CMD = (
+    len(sys.argv) >= 2
+    and sys.argv[1] in ("check", "makemigrations", "showmigrations", "help")
+    and "--deploy" not in sys.argv
+)
+DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 
-if not DEBUG and SECRET_KEY == "dev-only-insecure-key":
-    raise RuntimeError("Задайте переменную окружения DJANGO_SECRET_KEY")
+_PLACEHOLDER_SECRET_MARKERS = (
+    "dev-only",
+    "change-me",
+    "placeholder",
+    "insecure",
+    "django-insecure",
+    "your-secret",
+    "example",
+    "123456",
+)
+
+
+def validate_secret_key(key):
+    """Запрещает запуск в production без стойкого уникального SECRET_KEY."""
+    low = (key or "").strip().lower()
+    if (
+        not key
+        or len(key) < 50
+        or len(set(key)) < 5
+        or any(marker in low for marker in _PLACEHOLDER_SECRET_MARKERS)
+    ):
+        raise RuntimeError(
+            "Задайте стойкую переменную окружения DJANGO_SECRET_KEY "
+            "(не короче 50 случайных символов и без шаблонных значений)."
+        )
+
+
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    if DEBUG or _IS_TEST or _SAFE_CLI_CMD:
+        SECRET_KEY = secrets.token_urlsafe(50)
+    else:
+        validate_secret_key(SECRET_KEY)
+elif not DEBUG and not _IS_TEST and not _SAFE_CLI_CMD:
+    validate_secret_key(SECRET_KEY)
+
+ALLOWED_HOSTS = [
+    host.strip() for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if host.strip()
+]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -29,10 +70,12 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "core.middleware.SecurityHeadersMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.middleware.AdminRateLimitMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "accounts.middleware.ForcePasswordChangeMiddleware",
@@ -169,9 +212,21 @@ EMAIL_VERIFICATION_REQUIRED = (
     os.environ.get("DJANGO_REQUIRE_EMAIL_VERIFICATION", "1" if _EMAIL_HOST else "0") == "1"
 )
 
+# Политика 152-ФЗ и реквизиты оператора площадки
+PRIVACY_POLICY_VERSION = "2026-12-13"
+OPERATOR_NAME = os.environ.get(
+    "DJANGO_OPERATOR_NAME",
+    "Администрация региональной учебной платформы «IT-Брянск»",
+)
+OPERATOR_ADDRESS = os.environ.get(
+    "DJANGO_OPERATOR_ADDRESS",
+    "Российская Федерация, Брянская область",
+)
+OPERATOR_EMAIL = os.environ.get("DJANGO_OPERATOR_EMAIL", "").strip()
+
 # Чат команд. На сервере по умолчанию выключен: включайте переменной
 # окружения DJANGO_CHAT_ENABLED=1, когда организация-владелец это одобрит
-CHAT_ENABLED = os.environ.get('DJANGO_CHAT_ENABLED', '1' if DEBUG else '0') == '1'
+CHAT_ENABLED = os.environ.get("DJANGO_CHAT_ENABLED", "1" if (DEBUG or _IS_TEST) else "0") == "1"
 
 if not DEBUG and find_spec("whitenoise") is not None:
     MIDDLEWARE = [

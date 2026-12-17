@@ -674,11 +674,15 @@ def team_invite(request, pk):
     )
     if too_many(pending, limit=10, minutes=60):
         messages.error(request, 'Вы отправили слишком много приглашений. Попробуйте позже.')
-    elif invitee is None:
-        messages.error(request, 'Пользователь с таким логином не найден.')
+    elif project.members.filter(status=ProjectMember.Status.ACCEPTED).count() >= MAX_TEAM_SIZE:
+        messages.error(request, f'В команде уже максимум участников ({MAX_TEAM_SIZE}).')
     else:
-        ok, text = send_invitation(project, invitee)
-        (messages.success if ok else messages.error)(request, text)
+        if invitee is not None:
+            send_invitation(project, invitee)
+        messages.success(
+            request,
+            'Если пользователь с таким логином существует и может вступить в команду, приглашение отправлено.',
+        )
     return redirect('portfolio:team', pk=project.pk)
 
 
@@ -830,12 +834,11 @@ def team_set_mentor(request, pk):
 
     username = request.POST.get("username", "").strip()
     mentor = User.objects.filter(username__iexact=username).first()
-    if mentor is None:
-        messages.error(request, "Пользователь с таким логином не найден.")
-    elif mentor == project.author:
-        messages.error(request, "Автор проекта не может быть его наставником.")
-    elif not is_mentor(mentor):
-        messages.error(request, "Выбранный пользователь не входит в группу «Наставники».")
+    if mentor is None or mentor == project.author or not is_mentor(mentor):
+        messages.error(
+            request,
+            "Не удалось назначить наставника: проверьте логин и наличие статуса наставника у пользователя.",
+        )
     else:
         project.mentor = mentor
         project.save(update_fields=["mentor", "updated_at"])
@@ -845,7 +848,7 @@ def team_set_mentor(request, pk):
             project.get_absolute_url(),
             actor=request.user,
         )
-        messages.success(request, f"Наставник {mentor.username} прикреплён к проекту.")
+        messages.success(request, "Запрос выполнен: наставник прикреплён к проекту.")
     return redirect("portfolio:team", pk=project.pk)
 
 
